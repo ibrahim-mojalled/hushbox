@@ -8,6 +8,7 @@
 #![warn(missing_docs)]
 
 mod crypto;
+mod vault;
 
 pub use crypto::{
     blob_aad, decode_recovery_key, decrypt, derive_kek, encode_recovery_key, encrypt, entry_aad,
@@ -17,3 +18,4 @@ pub use crypto::{
     KDF_MEMORY_KIB_MIN_RELEASE, KDF_PARALLELISM_MAX, KDF_PARALLELISM_MIN, KEY_FILE_LEN,
     KEY_FILE_MAX_LEN, KEY_FILE_MIN_LEN, KEY_LEN, NONCE_LEN, PASSWORD_MAX_LEN, SALT_LEN, TAG_LEN,
 };
+pub use vault::{Vault, VaultError, DEFAULT_BACKUP_COUNT, MAX_ATTACHMENT_BYTES, MAX_BACKUP_COUNT};
