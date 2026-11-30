@@ -1,0 +1,24 @@
+[package]
+name = "vault"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+description = "Offline encrypted password vault"
+
+# Direct dependencies are pinned to the latest stable (non-pre-release)
+# crates.io versions verified on 2026-11-30. Cargo.lock is the resolution pin.
+[dependencies]
+argon2 = { version = "=0.6.0", features = ["parallel", "zeroize"] }
+chacha20poly1305 = { version = "=0.11.0", features = ["zeroize"] }
+data-encoding = "=2.11.1"
+rand = { version = "=0.10.4", default-features = false, features = ["std", "sys_rng"] }
+secrecy = "=0.10.3"
+sha2 = { version = "=0.11.3", features = ["zeroize"] }
+subtle = "=2.6.1"
+thiserror = "=2.0.21"
+zeroize = { version = "=1.9.2", features = ["derive"] }
+
+[lib]
+name = "vault"
+path = "src/lib.rs"

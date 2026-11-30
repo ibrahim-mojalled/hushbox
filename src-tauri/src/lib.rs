@@ -1,0 +1,19 @@
+//! Vault cryptography.
+//!
+//! Key derivation and authenticated encryption live in this crate. The
+//! desktop shell calls into it; it never derives keys or encrypts on its own.
+//! An unlocked data key stays inside a [`secrecy::SecretBox`] and is zeroized on drop.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod crypto;
+
+pub use crypto::{
+    blob_aad, decode_recovery_key, decrypt, derive_kek, encode_recovery_key, encrypt, entry_aad,
+    generate_key_file, generate_recovery_key, master_wrap_aad, random_key, random_salt,
+    recovery_wrap_aad, rewrap_key, unwrap_key, wrap_key, CryptoError, KdfParams, Sealed, SecretKey,
+    FORMAT_VERSION, KDF_ITERATIONS_MAX, KDF_ITERATIONS_MIN_RELEASE, KDF_MEMORY_KIB_MAX,
+    KDF_MEMORY_KIB_MIN_RELEASE, KDF_PARALLELISM_MAX, KDF_PARALLELISM_MIN, KEY_FILE_LEN,
+    KEY_FILE_MAX_LEN, KEY_FILE_MIN_LEN, KEY_LEN, NONCE_LEN, PASSWORD_MAX_LEN, SALT_LEN, TAG_LEN,
+};
