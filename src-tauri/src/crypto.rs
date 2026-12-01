@@ -6,15 +6,16 @@
 //! encryption key derived from the master password wraps one copy. A random
 //! 256-bit recovery key wraps a second copy directly: that key already has
 //! full entropy, so it is not passed through Argon2. Changing the master
-//! password only re-wraps the data key.
+//! password can re-wrap the same data key, or rotate the data key and
+//! re-encrypt every row.
 //!
 //! # Key file
 //!
-//! An optional key file is mixed in as the Argon2 secret (`K` in RFC 9106),
-//! not concatenated onto the password. [`KdfParams::key_file_required`] is the
-//! header flag. The recovery wrap does not use the key file, so a lost key
-//! file can still be recovered with the recovery key. The key file itself is
-//! never stored in the vault.
+//! An optional key file is hashed with [`KEY_FILE_HASH_DOMAIN`] and a length
+//! prefix to 32 bytes, then used as the Argon2 secret (`K` in RFC 9106). It
+//! is not concatenated onto the password. [`KdfParams::key_file_required`] is
+//! the only trace in the header. The path is not stored. The recovery wrap
+//! does not use the key file, so the recovery key bypasses it.
 //!
 //! # What AEAD does not cover
 //!
@@ -59,6 +60,9 @@ pub const KEY_FILE_MIN_LEN: usize = 16;
 
 /// Maximum accepted key-file length, in bytes.
 pub const KEY_FILE_MAX_LEN: usize = 1024 * 1024;
+
+/// Domain string mixed into the key-file hash before Argon2 sees it.
+pub const KEY_FILE_HASH_DOMAIN: &[u8] = b"vault.keyfile.v1\0";
 
 /// Maximum master-password length accepted by the KDF, in bytes.
 pub const PASSWORD_MAX_LEN: usize = 1024;
@@ -301,8 +305,9 @@ impl std::fmt::Debug for Sealed {
 
 /// Derive the 32-byte key that wraps the data key.
 ///
-/// `key_file` is the raw file bytes. It is passed as the Argon2 secret when
-/// [`KdfParams::key_file_required`] is set, and it must be absent otherwise.
+/// `key_file` is the raw file bytes. When [`KdfParams::key_file_required`] is
+/// set, those bytes are hashed with [`KEY_FILE_HASH_DOMAIN`] to 32 bytes and
+/// that digest is the Argon2 secret. The file must be absent otherwise.
 ///
 /// # Errors
 ///
@@ -338,9 +343,15 @@ fn derive_kek_inner(
 
     let mut output = SecretBox::<[u8; KEY_LEN]>::default();
     let derived = match key_file {
-        Some(secret) => {
-            let ctx = Argon2::new_with_secret(secret, Algorithm::Argon2id, Version::V0x13, built)
-                .map_err(|_| CryptoError::KeyDerivation)?;
+        Some(raw) => {
+            let secret = key_file_secret(raw);
+            let ctx = Argon2::new_with_secret(
+                secret.as_slice(),
+                Algorithm::Argon2id,
+                Version::V0x13,
+                built,
+            )
+            .map_err(|_| CryptoError::KeyDerivation)?;
             ctx.hash_password_into(password, salt, &mut output.expose_secret_mut()[..])
         }
         None => {
@@ -358,6 +369,18 @@ fn check_password(password: &[u8]) -> Result<(), CryptoError> {
     } else {
         Ok(())
     }
+}
+
+/// SHA-256(domain || length || bytes), used as the Argon2 secret.
+fn key_file_secret(key_file: &[u8]) -> Zeroizing<[u8; KEY_LEN]> {
+    let mut hasher = Sha256::new();
+    hasher.update(KEY_FILE_HASH_DOMAIN);
+    hasher.update((key_file.len() as u64).to_le_bytes());
+    hasher.update(key_file);
+    let digest = hasher.finalize();
+    let mut secret = Zeroizing::new([0u8; KEY_LEN]);
+    secret.copy_from_slice(&digest);
+    secret
 }
 
 fn check_key_file(params: &KdfParams, key_file: Option<&[u8]>) -> Result<(), CryptoError> {
@@ -715,18 +738,37 @@ mod tests {
         let salt = [0x5A; SALT_LEN];
         let key_file = [0xAB; KEY_FILE_LEN];
         let derived = derive_weak(b"password", Some(&key_file), &salt, &params);
+        let hashed = key_file_secret(&key_file);
+        assert_eq!(hashed.len(), KEY_LEN);
 
         let built = Params::new(32, 1, 1, Some(KEY_LEN)).expect("params");
-        let ctx = Argon2::new_with_secret(&key_file, Algorithm::Argon2id, Version::V0x13, built)
-            .expect("secret");
+        let ctx = Argon2::new_with_secret(
+            hashed.as_slice(),
+            Algorithm::Argon2id,
+            Version::V0x13,
+            built.clone(),
+        )
+        .expect("hashed secret");
         let mut expected = [0u8; KEY_LEN];
         ctx.hash_password_into(b"password", &salt, &mut expected)
             .expect("hash");
         assert_eq!(derived.expose_secret(), &expected);
 
+        let raw = Argon2::new_with_secret(&key_file, Algorithm::Argon2id, Version::V0x13, built)
+            .expect("raw secret");
+        let mut raw_out = [0u8; KEY_LEN];
+        raw.hash_password_into(b"password", &salt, &mut raw_out)
+            .expect("raw hash");
+        assert_ne!(derived.expose_secret(), &raw_out);
+
         let without = derive_weak(b"password", None, &salt, &weak());
         assert_ne!(derived.expose_secret(), without.expose_secret());
+        assert_ne!(
+            key_file_secret(&[0x11; 16]).as_slice(),
+            key_file_secret(&[0x11; 17]).as_slice()
+        );
         expected.zeroize();
+        raw_out.zeroize();
     }
 
     #[test]

@@ -9,15 +9,17 @@
 //!
 //! Before each change, SQLite's online backup API copies the committed file
 //! into `name.bak.1`, shifting the older copies up to `name.bak.N`. The first
-//! successful open of a UTC day also writes `name.daily`. Later edits do not
-//! replace that daily file.
+//! successful open of a UTC day also writes `name.daily.YYYY-MM-DD`. Later
+//! edits do not replace that file. Seven daily snapshots are kept.
 //!
 //! A committed change cannot be undone except by restoring one of those files
-//! by hand. Replacing the vault file with an older copy is not detected:
-//! per-row authentication does not cover whole-file rollback.
+//! by hand. Replacing the vault file with an older copy is not detected.
+//! A backup taken before a password change or recovery-key change still opens
+//! with the old secret unless the data key was rotated, which re-encrypts
+//! every row and replaces both wraps. Old backups keep the previous data key.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -26,9 +28,9 @@ use secrecy::ExposeSecret;
 use subtle::ConstantTimeEq;
 
 use crate::crypto::{
-    blob_aad, decode_recovery_key, decrypt, derive_kek, encrypt, entry_aad, generate_recovery_key,
-    master_wrap_aad, random_key, random_salt, recovery_wrap_aad, unwrap_key, wrap_key, CryptoError,
-    KdfParams, Sealed, SecretKey, FORMAT_VERSION, NONCE_LEN, SALT_LEN,
+    blob_aad, decode_recovery_key, decrypt, derive_kek, encrypt, entry_aad, generate_key_file,
+    generate_recovery_key, master_wrap_aad, random_key, random_salt, recovery_wrap_aad, unwrap_key,
+    wrap_key, CryptoError, KdfParams, Sealed, SecretKey, FORMAT_VERSION, NONCE_LEN, SALT_LEN,
 };
 
 /// Default number of rolling backups kept beside the vault.
@@ -36,6 +38,9 @@ pub const DEFAULT_BACKUP_COUNT: u32 = 5;
 
 /// Largest rolling-backup count that will be accepted.
 pub const MAX_BACKUP_COUNT: u32 = 25;
+
+/// How many dated daily snapshots are kept.
+pub const DAILY_SNAPSHOTS: usize = 7;
 
 /// Largest plaintext attachment, in bytes.
 pub const MAX_ATTACHMENT_BYTES: usize = 10 * 1024 * 1024;
@@ -94,8 +99,8 @@ pub enum VaultError {
     /// Plaintext is larger than [`MAX_ATTACHMENT_BYTES`].
     #[error("the attachment is larger than 10 MiB")]
     AttachmentTooLarge,
-    /// [`Vault::create`] was pointed at a path that already exists.
-    #[error("the vault file already exists")]
+    /// [`Vault::create`] or [`write_key_file`] was pointed at a path that already exists.
+    #[error("the file already exists")]
     AlreadyExists,
     /// The requested rolling-backup count is above [`MAX_BACKUP_COUNT`].
     #[error("the backup count is too large")]
@@ -343,16 +348,7 @@ impl Vault {
         new_password: &[u8],
     ) -> Result<(), VaultError> {
         let header = read_header(&self.conn)?;
-        let old_kek = derive_kek(current, key_file, &header.salt, &header.params)?;
-        let opened = unwrap_key(&old_kek, &header.master, &master_wrap_aad(header.version))?;
-        if opened
-            .expose_secret()
-            .ct_eq(self.data_key.expose_secret())
-            .unwrap_u8()
-            != 1
-        {
-            return Err(VaultError::Crypto(CryptoError::Authentication));
-        }
+        self.verify_password(current, key_file, &header)?;
         let salt = random_salt()?;
         let new_kek = derive_kek(new_password, key_file, &salt, &header.params)?;
         let wrapped = wrap_key(&new_kek, &self.data_key, &master_wrap_aad(header.version))?;
@@ -369,7 +365,32 @@ impl Vault {
         })
     }
 
+    /// Change the master password, generate a new data key, and re-encrypt every row.
+    ///
+    /// Both wraps are replaced. The returned recovery key is the only recovery
+    /// key for this vault file. Backups taken before this call still open with
+    /// the previous password and recovery key.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`VaultError::Crypto`] when `current` does not open the vault.
+    pub fn change_password_and_rotate_data_key(
+        &mut self,
+        current: &[u8],
+        key_file: Option<&[u8]>,
+        new_password: &[u8],
+    ) -> Result<SecretKey, VaultError> {
+        let header = read_header(&self.conn)?;
+        self.verify_password(current, key_file, &header)?;
+        let salt = random_salt()?;
+        let new_kek = derive_kek(new_password, key_file, &salt, &header.params)?;
+        self.install_rotated_data_key(&new_kek, &salt)
+    }
+
     /// Replace the recovery wrap and return the new recovery key.
+    ///
+    /// The data key does not change, so backups from before this call still
+    /// open with the previous recovery key.
     ///
     /// # Errors
     ///
@@ -391,6 +412,27 @@ impl Vault {
             Ok(())
         })?;
         Ok(recovery_key)
+    }
+
+    /// Rotate the data key and replace both wraps. The password does not change.
+    ///
+    /// Every entry and attachment is re-encrypted. The returned recovery key
+    /// opens this vault file. Backups from before this call still open with
+    /// the previous recovery key and the same password.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`VaultError::Crypto`] when `current` does not open the vault.
+    pub fn regenerate_recovery_key_and_rotate_data_key(
+        &mut self,
+        current: &[u8],
+        key_file: Option<&[u8]>,
+    ) -> Result<SecretKey, VaultError> {
+        let header = read_header(&self.conn)?;
+        self.verify_password(current, key_file, &header)?;
+        let salt = random_salt()?;
+        let kek = derive_kek(current, key_file, &salt, &header.params)?;
+        self.install_rotated_data_key(&kek, &salt)
     }
 
     /// Close the vault and zeroize the data key.
@@ -465,11 +507,156 @@ impl Vault {
     }
 
     fn refresh_daily(&self) -> Result<(), VaultError> {
-        let dest = sibling(&self.path, ".daily");
-        if same_utc_day(&dest) {
-            return Ok(());
+        let dest = sibling(
+            &self.path,
+            &format!(".daily.{}", utc_date_stamp(SystemTime::now())),
+        );
+        if !dest.exists() {
+            snapshot(&self.conn, &dest)?;
         }
-        snapshot(&self.conn, &dest)
+        prune_daily_snapshots(&self.path)
+    }
+
+    fn verify_password(
+        &self,
+        current: &[u8],
+        key_file: Option<&[u8]>,
+        header: &Header,
+    ) -> Result<(), VaultError> {
+        let kek = derive_kek(current, key_file, &header.salt, &header.params)?;
+        let opened = unwrap_key(&kek, &header.master, &master_wrap_aad(header.version))?;
+        if opened
+            .expose_secret()
+            .ct_eq(self.data_key.expose_secret())
+            .unwrap_u8()
+            != 1
+        {
+            return Err(VaultError::Crypto(CryptoError::Authentication));
+        }
+        Ok(())
+    }
+
+    fn install_rotated_data_key(
+        &mut self,
+        kek: &SecretKey,
+        salt: &[u8; SALT_LEN],
+    ) -> Result<SecretKey, VaultError> {
+        let entries = self.load_entries()?;
+        let blobs = self.load_blobs()?;
+        let new_key = random_key()?;
+        let recovery_key = generate_recovery_key()?;
+        let master = wrap_key(kek, &new_key, &master_wrap_aad(FORMAT_VERSION))?;
+        let recovery = wrap_key(&recovery_key, &new_key, &recovery_wrap_aad(FORMAT_VERSION))?;
+        let mut entry_rows = Vec::with_capacity(entries.len());
+        for entry in &entries {
+            let sealed = encrypt(
+                &new_key,
+                entry.plaintext.expose_secret(),
+                &entry_aad(FORMAT_VERSION, &entry.id),
+            )?;
+            entry_rows.push((entry.id, entry.updated_at, sealed));
+        }
+        let mut blob_rows = Vec::with_capacity(blobs.len());
+        for blob in &blobs {
+            let sealed = encrypt(
+                &new_key,
+                blob.plaintext.expose_secret(),
+                &blob_aad(FORMAT_VERSION, &blob.id),
+            )?;
+            blob_rows.push((blob.id, sealed));
+        }
+        self.mutate(|tx| {
+            for (id, updated_at, sealed) in &entry_rows {
+                tx.execute(
+                    "UPDATE entries
+                     SET nonce = ?1, ciphertext = ?2, updated_at = ?3
+                     WHERE id = ?4",
+                    params![
+                        sealed.nonce.as_slice(),
+                        sealed.ciphertext,
+                        updated_at,
+                        id.as_slice()
+                    ],
+                )?;
+            }
+            for (id, sealed) in &blob_rows {
+                tx.execute(
+                    "UPDATE blobs SET nonce = ?1, ciphertext = ?2 WHERE id = ?3",
+                    params![sealed.nonce.as_slice(), sealed.ciphertext, id.as_slice()],
+                )?;
+            }
+            tx.execute(
+                "UPDATE header
+                 SET salt = ?1, wrapped_data_key = ?2, wrap_nonce = ?3,
+                     recovery_wrapped_data_key = ?4, recovery_nonce = ?5
+                 WHERE id = 1",
+                params![
+                    salt.as_slice(),
+                    master.ciphertext,
+                    master.nonce.as_slice(),
+                    recovery.ciphertext,
+                    recovery.nonce.as_slice()
+                ],
+            )?;
+            Ok(())
+        })?;
+        self.data_key = new_key;
+        Ok(recovery_key)
+    }
+
+    fn load_entries(&self) -> Result<Vec<PlainEntry>, VaultError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT id, nonce, ciphertext, updated_at FROM entries")?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, Vec<u8>>(0)?,
+                row.get::<_, Vec<u8>>(1)?,
+                row.get::<_, Vec<u8>>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        })?;
+        let mut entries = Vec::new();
+        for row in rows {
+            let (id, nonce, ciphertext, updated_at) = row?;
+            let id = fixed_id(id)?;
+            let sealed = Sealed {
+                nonce: fixed_nonce(nonce)?,
+                ciphertext,
+            };
+            let plaintext = decrypt(&self.data_key, &sealed, &entry_aad(FORMAT_VERSION, &id))?;
+            entries.push(PlainEntry {
+                id,
+                plaintext,
+                updated_at,
+            });
+        }
+        Ok(entries)
+    }
+
+    fn load_blobs(&self) -> Result<Vec<PlainBlob>, VaultError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT id, nonce, ciphertext FROM blobs")?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, Vec<u8>>(0)?,
+                row.get::<_, Vec<u8>>(1)?,
+                row.get::<_, Vec<u8>>(2)?,
+            ))
+        })?;
+        let mut blobs = Vec::new();
+        for row in rows {
+            let (id, nonce, ciphertext) = row?;
+            let id = fixed_id(id)?;
+            let sealed = Sealed {
+                nonce: fixed_nonce(nonce)?,
+                ciphertext,
+            };
+            let plaintext = decrypt(&self.data_key, &sealed, &blob_aad(FORMAT_VERSION, &id))?;
+            blobs.push(PlainBlob { id, plaintext });
+        }
+        Ok(blobs)
     }
 
     fn read_sealed(&self, sql: &str, id: &[u8; 16]) -> Result<Sealed, VaultError> {
@@ -487,6 +674,17 @@ impl Vault {
             ciphertext,
         })
     }
+}
+
+struct PlainEntry {
+    id: [u8; 16],
+    plaintext: secrecy::SecretSlice<u8>,
+    updated_at: i64,
+}
+
+struct PlainBlob {
+    id: [u8; 16],
+    plaintext: secrecy::SecretSlice<u8>,
 }
 
 struct Opening {
@@ -632,6 +830,15 @@ fn read_header(conn: &Connection) -> Result<Header, VaultError> {
     })
 }
 
+fn fixed_id(bytes: Vec<u8>) -> Result<[u8; 16], VaultError> {
+    let mut id = [0u8; 16];
+    if bytes.len() != 16 {
+        return Err(VaultError::Corrupt);
+    }
+    id.copy_from_slice(&bytes);
+    Ok(id)
+}
+
 fn fixed_nonce(bytes: Vec<u8>) -> Result<[u8; NONCE_LEN], VaultError> {
     let mut nonce = [0u8; NONCE_LEN];
     if bytes.len() != NONCE_LEN {
@@ -692,17 +899,113 @@ fn sibling(path: &Path, suffix: &str) -> PathBuf {
     path.with_file_name(name)
 }
 
-fn same_utc_day(path: &Path) -> bool {
-    let Ok(modified) = fs::metadata(path).and_then(|meta| meta.modified()) else {
-        return false;
-    };
-    utc_day(modified) == utc_day(SystemTime::now())
+fn utc_date_stamp(time: SystemTime) -> String {
+    let (year, month, day) = utc_ymd(time);
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
-fn utc_day(time: SystemTime) -> u64 {
-    time.duration_since(UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_secs() / 86_400)
-        .unwrap_or(0)
+/// Howard Hinnant's `civil_from_days`, with `days` counted from 1970-01-01.
+fn utc_ymd(time: SystemTime) -> (i32, u32, u32) {
+    let seconds = time
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs() as i64)
+        .unwrap_or(0);
+    let days = seconds.div_euclid(86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let year_of_era = yoe as i64 + era * 400;
+    let day_of_year = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let month_part = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_part + 2) / 5 + 1;
+    let month = if month_part < 10 {
+        month_part + 3
+    } else {
+        month_part - 9
+    };
+    let year = if month <= 2 {
+        year_of_era + 1
+    } else {
+        year_of_era
+    };
+    (year as i32, month as u32, day as u32)
+}
+
+fn prune_daily_snapshots(vault: &Path) -> Result<(), VaultError> {
+    let Some(parent) = vault
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    else {
+        return Ok(());
+    };
+    let Some(vault_name) = vault.file_name() else {
+        return Ok(());
+    };
+    let mut prefix = vault_name.to_os_string();
+    prefix.push(".daily.");
+    let mut dated = Vec::new();
+    for entry in fs::read_dir(parent)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        let Some(prefix) = prefix.to_str() else {
+            continue;
+        };
+        let Some(date) = name.strip_prefix(prefix) else {
+            continue;
+        };
+        if is_ymd(date) {
+            dated.push((date.to_string(), entry.path()));
+        }
+    }
+    dated.sort_by(|left, right| left.0.cmp(&right.0));
+    if dated.len() > DAILY_SNAPSHOTS {
+        let remove = dated.len() - DAILY_SNAPSHOTS;
+        for (_, path) in dated.into_iter().take(remove) {
+            fs::remove_file(path)?;
+        }
+    }
+    Ok(())
+}
+
+fn is_ymd(date: &str) -> bool {
+    let bytes = date.as_bytes();
+    bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| index == 4 || index == 7 || byte.is_ascii_digit())
+}
+
+/// Write a new 32-byte key file. The path is chosen by the caller and is not
+/// stored in any vault.
+///
+/// # Errors
+///
+/// Returns [`VaultError::AlreadyExists`] when `path` is already present.
+pub fn write_key_file(path: &Path) -> Result<SecretKey, VaultError> {
+    if path.exists() {
+        return Err(VaultError::AlreadyExists);
+    }
+    let key = generate_key_file()?;
+    let tmp = sibling(path, ".tmp");
+    let mut cleanup = RemoveFile::new(&tmp);
+    {
+        let mut file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        file.write_all(key.expose_secret())?;
+        file.sync_all()?;
+    }
+    restrict(&tmp)?;
+    fs::rename(&tmp, path)?;
+    cleanup.disarm();
+    restrict(path)?;
+    sync_path(path)?;
+    Ok(key)
 }
 
 fn close_conn(conn: Connection) -> Result<(), VaultError> {
@@ -765,7 +1068,7 @@ impl Drop for RemoveFile {
 mod tests {
     use super::*;
     use crate::crypto::{encode_recovery_key, CryptoError};
-    use std::time::Duration;
+    use std::time::{Duration, UNIX_EPOCH};
 
     struct TmpDir(PathBuf);
 
@@ -1063,7 +1366,10 @@ mod tests {
         let path = dir.join("vault.db");
         let id_a = [6u8; 16];
         let id_b = [7u8; 16];
-        let daily = sibling(&path, ".daily");
+        let daily = sibling(
+            &path,
+            &format!(".daily.{}", utc_date_stamp(SystemTime::now())),
+        );
         let original = {
             let (mut vault, _) =
                 Vault::create(&path, b"correct-password", None, &params, 3).expect("create");
@@ -1079,12 +1385,19 @@ mod tests {
         assert_eq!(file_hash(&daily), original);
         drop(again);
 
-        let file = OpenOptions::new().write(true).open(&daily).expect("daily");
-        file.set_modified(SystemTime::now() - Duration::from_secs(86_400 * 2))
-            .expect("age");
-        drop(file);
-        let _vault = Vault::open(&path, b"correct-password", None, 3).expect("refresh");
-        assert_ne!(file_hash(&daily), original);
+        for day in 1..=8 {
+            fs::write(
+                sibling(&path, &format!(".daily.2020-01-{day:02}")),
+                b"old-snapshot",
+            )
+            .expect("plant daily");
+        }
+        let _vault = Vault::open(&path, b"correct-password", None, 3).expect("prune");
+        assert_eq!(file_hash(&daily), original);
+        assert!(!sibling(&path, ".daily.2020-01-01").exists());
+        assert!(!sibling(&path, ".daily.2020-01-02").exists());
+        assert!(sibling(&path, ".daily.2020-01-03").exists());
+        assert!(sibling(&path, ".daily.2020-01-08").exists());
 
         let after_first = Vault::open(&sibling(&path, ".bak.1"), b"correct-password", None, 0)
             .expect("open bak.1");
@@ -1140,5 +1453,201 @@ mod tests {
             ),
             Err(VaultError::BackupCount)
         ));
+    }
+
+    #[test]
+    fn utc_dates_match_the_civil_calendar() {
+        assert_eq!(utc_date_stamp(UNIX_EPOCH), "1970-01-01");
+        assert_eq!(
+            utc_date_stamp(UNIX_EPOCH + Duration::from_secs(1_796_083_200)),
+            "2026-12-01"
+        );
+    }
+
+    #[test]
+    fn key_file_bytes_are_not_stored_and_the_path_is_not_recorded() {
+        let Some(params) = params_if_allowed() else {
+            return;
+        };
+        let dir = TmpDir::new();
+        let key_path = dir.join("not-stored-in-the-vault-KEYFILE");
+        let key = write_key_file(&key_path).expect("write key file");
+        assert_eq!(
+            fs::read(&key_path).expect("read key file"),
+            key.expose_secret()
+        );
+        let path = dir.join("vault.db");
+        let (vault, _) = Vault::create(
+            &path,
+            b"correct-password",
+            Some(key.expose_secret()),
+            &params.with_key_file(true),
+            0,
+        )
+        .expect("create");
+        drop(vault);
+        let database = fs::read(&path).expect("vault bytes");
+        let marker = b"not-stored-in-the-vault-KEYFILE";
+        assert!(!database
+            .windows(marker.len())
+            .any(|window| window == marker));
+        assert!(!database
+            .windows(key.expose_secret().len())
+            .any(|window| window == key.expose_secret()));
+    }
+
+    #[test]
+    fn rotation_leaves_old_backups_on_the_old_secrets() {
+        let Some(params) = params_if_allowed() else {
+            return;
+        };
+        let dir = TmpDir::new();
+        let path = dir.join("vault.db");
+        let entry_id = [9u8; 16];
+        let (mut vault, recovery) =
+            Vault::create(&path, b"old-password-value", None, &params, 3).expect("create");
+        vault
+            .put_entry(&entry_id, b"still-in-the-backup", 1)
+            .expect("entry");
+        let new_recovery = vault
+            .change_password_and_rotate_data_key(b"old-password-value", None, b"new-password-value")
+            .expect("rotate");
+        vault.lock();
+
+        let current = Vault::open(&path, b"new-password-value", None, 3).expect("new password");
+        assert_eq!(
+            current
+                .get_entry(&entry_id)
+                .expect("current")
+                .expose_secret(),
+            b"still-in-the-backup"
+        );
+        drop(current);
+        assert!(matches!(
+            Vault::open(&path, b"old-password-value", None, 3),
+            Err(VaultError::Crypto(CryptoError::Authentication))
+        ));
+        assert!(matches!(
+            Vault::open_with_recovery(&path, encode_recovery_key(&recovery).expose_secret(), 3),
+            Err(VaultError::Crypto(CryptoError::Authentication))
+        ));
+        let current =
+            Vault::open_with_recovery(&path, encode_recovery_key(&new_recovery).expose_secret(), 3)
+                .expect("new recovery");
+        assert_eq!(
+            current
+                .get_entry(&entry_id)
+                .expect("via new recovery")
+                .expose_secret(),
+            b"still-in-the-backup"
+        );
+        drop(current);
+
+        let backup = sibling(&path, ".bak.1");
+        let old = Vault::open(&backup, b"old-password-value", None, 0).expect("old backup");
+        assert_eq!(
+            old.get_entry(&entry_id)
+                .expect("backup entry")
+                .expose_secret(),
+            b"still-in-the-backup"
+        );
+        drop(old);
+        let old =
+            Vault::open_with_recovery(&backup, encode_recovery_key(&recovery).expose_secret(), 0)
+                .expect("old recovery on backup");
+        assert_eq!(
+            old.get_entry(&entry_id)
+                .expect("backup via recovery")
+                .expose_secret(),
+            b"still-in-the-backup"
+        );
+    }
+
+    #[test]
+    fn recovery_rotation_keeps_the_password_and_retires_the_old_key() {
+        let Some(params) = params_if_allowed() else {
+            return;
+        };
+        let dir = TmpDir::new();
+        let path = dir.join("vault.db");
+        let entry_id = [10u8; 16];
+        let (mut vault, recovery) =
+            Vault::create(&path, b"same-password-value", None, &params, 3).expect("create");
+        vault
+            .put_entry(&entry_id, b"rotated-row", 2)
+            .expect("entry");
+        let new_recovery = vault
+            .regenerate_recovery_key_and_rotate_data_key(b"same-password-value", None)
+            .expect("rotate recovery");
+        vault.lock();
+
+        let current = Vault::open(&path, b"same-password-value", None, 3).expect("password");
+        assert_eq!(
+            current
+                .get_entry(&entry_id)
+                .expect("current")
+                .expose_secret(),
+            b"rotated-row"
+        );
+        drop(current);
+        assert!(matches!(
+            Vault::open_with_recovery(&path, encode_recovery_key(&recovery).expose_secret(), 3),
+            Err(VaultError::Crypto(CryptoError::Authentication))
+        ));
+        Vault::open_with_recovery(&path, encode_recovery_key(&new_recovery).expose_secret(), 3)
+            .expect("new recovery");
+        Vault::open_with_recovery(
+            &sibling(&path, ".bak.1"),
+            encode_recovery_key(&recovery).expose_secret(),
+            0,
+        )
+        .expect("old recovery still opens the backup");
+    }
+
+    /// Full round trip with the production Argon2id parameters (128 MiB, 3 iterations, 4 lanes).
+    ///
+    /// ```text
+    /// cargo test --manifest-path src-tauri/Cargo.toml -- --ignored production_kdf_round_trip
+    /// ```
+    #[test]
+    #[ignore]
+    fn production_kdf_round_trip() {
+        let dir = TmpDir::new();
+        let path = dir.join("vault.db");
+        let entry_id = [11u8; 16];
+        let blob_id = [12u8; 16];
+        let (mut vault, recovery) = Vault::create(
+            &path,
+            b"production-password",
+            None,
+            &KdfParams::production(),
+            1,
+        )
+        .expect("create");
+        vault
+            .put_entry(&entry_id, b"production-entry", 1)
+            .expect("entry");
+        vault.put_blob(&blob_id, b"production-blob").expect("blob");
+        let text = encode_recovery_key(&recovery);
+        vault.lock();
+
+        let vault = Vault::open(&path, b"production-password", None, 1).expect("open");
+        assert_eq!(
+            vault.get_entry(&entry_id).expect("entry").expose_secret(),
+            b"production-entry"
+        );
+        assert_eq!(
+            vault.get_blob(&blob_id).expect("blob").expose_secret(),
+            b"production-blob"
+        );
+        drop(vault);
+        let vault = Vault::open_with_recovery(&path, text.expose_secret(), 1).expect("recovery");
+        assert_eq!(
+            vault
+                .get_entry(&entry_id)
+                .expect("via recovery")
+                .expose_secret(),
+            b"production-entry"
+        );
     }
 }
