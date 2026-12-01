@@ -1,7 +1,10 @@
 //! Password and passphrase generation.
 //!
-//! Every index comes from the operating system CSPRNG. The passphrase wordlist
-//! is the EFF large wordlist, which is in the public domain.
+//! Every index comes from the operating system CSPRNG. Indexes are chosen by
+//! rejection sampling, so a modulus that does not divide `2^32` does not bias
+//! the result. The password is then shuffled with Fisher-Yates. The passphrase
+//! wordlist is the EFF large wordlist, which is in the public domain. The
+//! default passphrase is 6 words, and the result includes its entropy.
 
 use secrecy::SecretString;
 
@@ -14,7 +17,7 @@ pub const MIN_PASSWORD_LENGTH: usize = 12;
 pub const MAX_PASSWORD_LENGTH: usize = 128;
 
 /// Fewest words in a generated passphrase.
-pub const MIN_PASSPHRASE_WORDS: usize = 1;
+pub const MIN_PASSPHRASE_WORDS: usize = 6;
 
 /// Most words in a generated passphrase.
 pub const MAX_PASSPHRASE_WORDS: usize = 64;
@@ -26,7 +29,7 @@ const SYMBOLS: &str = "!@#$%^&*()-_=+[]{}|;:,.<>?/~";
 const LOOKALIKES: &[char] = &['0', 'O', 'o', 'l', '1', 'I', '|'];
 
 /// Which characters a generated password may use.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 pub struct PasswordOptions {
     /// Length in characters. Must be 12 through 128.
     pub length: usize,
@@ -56,9 +59,9 @@ impl Default for PasswordOptions {
 }
 
 /// How many words to draw from the EFF list, and what to put between them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 pub struct PassphraseOptions {
-    /// Number of words. Must be 1 through 64.
+    /// Number of words. Must be 6 through 64. The default is 6.
     pub words: usize,
     /// Text placed between words. It is not part of the entropy.
     pub separator: String,
@@ -97,7 +100,7 @@ pub enum GeneratorError {
     /// A requested class had no characters left after exclusions.
     #[error("a character class was empty")]
     EmptyClass,
-    /// The word count is outside 1 through 64.
+    /// The word count is outside 6 through 64.
     #[error("the passphrase length is not allowed")]
     WordCount,
     /// The separator is longer than 16 characters or contains a control character.
@@ -203,29 +206,45 @@ fn pick(pool: &[char]) -> Result<char, GeneratorError> {
 }
 
 fn shuffle(chars: &mut [char]) -> Result<(), GeneratorError> {
+    shuffle_with(chars, random_index)
+}
+
+/// Fisher-Yates. `next` returns an index in `0..len`.
+fn shuffle_with(
+    chars: &mut [char],
+    mut next: impl FnMut(usize) -> Result<usize, GeneratorError>,
+) -> Result<(), GeneratorError> {
     if chars.len() < 2 {
         return Ok(());
     }
     for index in (1..chars.len()).rev() {
-        let swap = random_index(index + 1)?;
+        let swap = next(index + 1)?;
         chars.swap(index, swap);
     }
     Ok(())
 }
 
+/// Map one random `u32` into `0..len`, or reject it when it sits in the biased tail.
+fn unbiased_index(value: u32, len: u32) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    let limit = u32::MAX - (u32::MAX % len);
+    if value < limit {
+        Some((value % len) as usize)
+    } else {
+        None
+    }
+}
+
 /// Unbiased index in `0..len`.
 fn random_index(len: usize) -> Result<usize, GeneratorError> {
     let len = u32::try_from(len).map_err(|_| GeneratorError::Length)?;
-    if len == 0 {
-        return Err(GeneratorError::EmptyClass);
-    }
-    let limit = u32::MAX - (u32::MAX % len);
     loop {
         let mut bytes = [0u8; 4];
         fill_random(&mut bytes)?;
-        let value = u32::from_le_bytes(bytes);
-        if value < limit {
-            return Ok((value % len) as usize);
+        if let Some(index) = unbiased_index(u32::from_le_bytes(bytes), len) {
+            return Ok(index);
         }
     }
 }
@@ -314,16 +333,16 @@ mod tests {
         let words = wordlist();
         assert_eq!(words.len(), 7776);
         let options = PassphraseOptions {
-            words: 4,
+            words: 6,
             separator: ".".to_string(),
         };
         for _ in 0..20 {
             let generated = generate_passphrase(&options).expect("passphrase");
             let text = generated.value.expose_secret();
             let parts: Vec<_> = text.split('.').collect();
-            assert_eq!(parts.len(), 4);
+            assert_eq!(parts.len(), 6);
             assert!(parts.iter().all(|word| words.contains(word)));
-            let expected = (7776_f64).log2() * 4.0;
+            let expected = (7776_f64).log2() * 6.0;
             assert!((generated.entropy_bits - expected).abs() < 0.001);
         }
     }
@@ -332,19 +351,44 @@ mod tests {
     fn passphrase_bounds_are_enforced() {
         assert_eq!(
             generate_passphrase(&PassphraseOptions {
-                words: 0,
+                words: 5,
                 separator: "-".to_string(),
             })
             .err(),
             Some(GeneratorError::WordCount)
         );
+        let defaults = PassphraseOptions::default();
+        assert!(defaults.words >= 6);
+        let generated = generate_passphrase(&defaults).expect("default passphrase");
+        let expected = (7776_f64).log2() * defaults.words as f64;
+        assert!((generated.entropy_bits - expected).abs() < 0.001);
+        assert!(generated.entropy_bits > 70.0);
         assert_eq!(
             generate_passphrase(&PassphraseOptions {
-                words: 3,
+                words: 6,
                 separator: "\n".to_string(),
             })
             .err(),
             Some(GeneratorError::Separator)
         );
+    }
+
+    #[test]
+    fn sampling_rejects_the_biased_tail_and_shuffle_is_fisher_yates() {
+        let len = 7u32;
+        let limit = u32::MAX - (u32::MAX % len);
+        assert_eq!(unbiased_index(0, len), Some(0));
+        assert_eq!(unbiased_index(6, len), Some(6));
+        assert_eq!(
+            unbiased_index(limit - 1, len),
+            Some(((limit - 1) % len) as usize)
+        );
+        assert_eq!(unbiased_index(limit, len), None);
+        assert_eq!(unbiased_index(u32::MAX, len), None);
+        assert_eq!(unbiased_index(0, 0), None);
+
+        let mut chars = ['a', 'b', 'c'];
+        shuffle_with(&mut chars, |_| Ok(0)).expect("shuffle");
+        assert_eq!(chars, ['b', 'c', 'a']);
     }
 }

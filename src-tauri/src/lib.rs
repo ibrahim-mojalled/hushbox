@@ -4,11 +4,15 @@
 //! desktop shell calls into it; it never derives keys or encrypts on its own.
 //! An unlocked data key stays inside a [`secrecy::SecretBox`] and is zeroized on drop.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod commands;
 mod crypto;
 mod generator;
+pub mod model;
+pub mod platform;
+pub mod session;
 mod totp;
 mod vault;
 

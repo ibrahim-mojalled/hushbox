@@ -93,6 +93,10 @@ allow = [
     "Apache-2.0",
     "BSD-3-Clause",
     "Unicode-3.0",
+    # clipboard-win and error-code, both Windows clipboard dependencies of arboard.
+    "BSL-1.0",
+    # foldhash, via the Wayland clipboard MIME detector.
+    "Zlib",
 ]
 # The confidence threshold for detecting a license from license text.
 # The higher the value, the more closely the license text must be to the
@@ -208,6 +212,7 @@ deny = [
 # Certain crates/versions that will be skipped when doing duplicate detection.
 skip = [
     { crate = "syn", reason = "zeroize_derive 1.5 still uses syn 2; thiserror-impl 2.0.21 uses syn 3. Both are proc-macros." },
+    { crate = "hashbrown", reason = "petgraph 0.8, pulled in by the Wayland clipboard MIME detector, still uses hashbrown 0.15. indexmap uses 0.17." },
 ]
 # Similarly to `skip` allows you to skip certain crates during duplicate
 # detection. Unlike skip, it also includes the entire tree of transitive

@@ -7,7 +7,8 @@ use secrecy::{ExposeSecret, SecretSlice};
 use totp_rs::{Algorithm, Builder, Secret, Totp};
 
 /// Hash used for the TOTP HMAC.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum TotpAlgorithm {
     /// HMAC-SHA1. This is the common default.
     Sha1,
@@ -23,7 +24,7 @@ pub struct TotpParams {
     pub secret: SecretSlice<u8>,
     /// HMAC algorithm.
     pub algorithm: TotpAlgorithm,
-    /// Number of digits, 6 or 8.
+    /// Number of digits, 6 through 8.
     pub digits: u8,
     /// Step length in seconds.
     pub period: u64,
@@ -34,6 +35,7 @@ pub struct TotpParams {
 }
 
 /// A code and how many seconds it has left in its step.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct TotpCode {
     /// Zero-padded decimal code.
     pub code: String,
@@ -83,8 +85,10 @@ pub fn normalize_totp_secret(input: &str) -> Result<String, TotpParseError> {
 
 /// Build TOTP parameters from a Base32 secret.
 ///
-/// The decoded secret must be at least 16 bytes. `digits` must be 6 or 8.
-/// `period` must be 1 through 300 seconds.
+/// The decoded secret must be at least 80 bits (10 bytes, 16 Base32
+/// characters). `digits` must be 6, 7, or 8. `period` must be 15 through 120
+/// seconds. `totp-rs` rejects secrets under 128 bits in its strict builder, so
+/// the engine is built with `build_noncompliant` after these checks.
 ///
 /// # Errors
 ///
@@ -98,7 +102,7 @@ pub fn totp_from_base32(
     check_parameters(digits, period)?;
     let normalized = normalize_totp_secret(secret)?;
     let parsed = Secret::try_from_base32(&normalized).map_err(|_| TotpParseError::Secret)?;
-    if parsed.as_bytes().len() < 16 {
+    if parsed.as_bytes().len() < TOTP_SECRET_MIN_BYTES {
         return Err(TotpParseError::Secret);
     }
     let params = TotpParams {
@@ -119,7 +123,10 @@ pub fn totp_from_base32(
 ///
 /// Returns [`TotpParseError::Otpauth`] when the URL is not a supported TOTP link.
 pub fn totp_from_otpauth(url: &str) -> Result<TotpParams, TotpParseError> {
-    let totp = Totp::from_url(url).map_err(|_| TotpParseError::Otpauth)?;
+    let totp = Totp::from_url_unchecked(url).map_err(|_| TotpParseError::Otpauth)?;
+    if totp.secret().as_bytes().len() < TOTP_SECRET_MIN_BYTES {
+        return Err(TotpParseError::Secret);
+    }
     let algorithm = match totp.algorithm() {
         Algorithm::SHA1 => TotpAlgorithm::Sha1,
         Algorithm::SHA256 => TotpAlgorithm::Sha256,
@@ -154,8 +161,25 @@ pub fn totp_code(params: &TotpParams, unix_time: u64) -> Result<TotpCode, TotpPa
     })
 }
 
+/// Shortest accepted HMAC secret. Sixteen Base32 characters is 80 bits.
+pub const TOTP_SECRET_MIN_BYTES: usize = 10;
+
+/// Smallest accepted code length.
+pub const TOTP_DIGITS_MIN: u8 = 6;
+
+/// Largest accepted code length.
+pub const TOTP_DIGITS_MAX: u8 = 8;
+
+/// Shortest accepted step, in seconds.
+pub const TOTP_PERIOD_MIN: u64 = 15;
+
+/// Longest accepted step, in seconds.
+pub const TOTP_PERIOD_MAX: u64 = 120;
+
 fn check_parameters(digits: u8, period: u64) -> Result<(), TotpParseError> {
-    if (digits != 6 && digits != 8) || !(1..=300).contains(&period) {
+    if !(TOTP_DIGITS_MIN..=TOTP_DIGITS_MAX).contains(&digits)
+        || !(TOTP_PERIOD_MIN..=TOTP_PERIOD_MAX).contains(&period)
+    {
         Err(TotpParseError::Parameters)
     } else {
         Ok(())
@@ -168,7 +192,10 @@ fn engine(params: &TotpParams) -> Result<Totp, TotpParseError> {
     } else {
         params.account.clone()
     };
-    Builder::new()
+    if params.secret.expose_secret().len() < TOTP_SECRET_MIN_BYTES {
+        return Err(TotpParseError::Secret);
+    }
+    Ok(Builder::new()
         .with_secret(params.secret.expose_secret().to_vec())
         .with_algorithm(match params.algorithm {
             TotpAlgorithm::Sha1 => Algorithm::SHA1,
@@ -179,8 +206,7 @@ fn engine(params: &TotpParams) -> Result<Totp, TotpParseError> {
         .with_step_duration(params.period)
         .with_account_name(account)
         .with_issuer(params.issuer.clone())
-        .build()
-        .map_err(|_| TotpParseError::Parameters)
+        .build_noncompliant())
 }
 
 #[cfg(test)]
@@ -241,7 +267,7 @@ mod tests {
             Some(TotpParseError::Secret)
         );
         assert_eq!(
-            totp_from_base32(&spaced, TotpAlgorithm::Sha1, 6, 30).err(),
+            totp_from_base32("JBSWY3DP", TotpAlgorithm::Sha1, 6, 30).err(),
             Some(TotpParseError::Secret)
         );
 
@@ -250,10 +276,58 @@ mod tests {
         assert_eq!(params.digits, 6);
         assert_eq!(params.period, 30);
         assert!(!params.secret.expose_secret().is_empty());
+        assert_eq!(params.secret.expose_secret().len(), 20);
+        assert!(totp_from_base32(long, TotpAlgorithm::Sha1, 7, 30).is_ok());
         assert_eq!(
-            totp_from_base32(&spaced, TotpAlgorithm::Sha1, 7, 30).err(),
+            totp_from_base32(long, TotpAlgorithm::Sha1, 5, 30).err(),
             Some(TotpParseError::Parameters)
         );
+        assert_eq!(
+            totp_from_base32(long, TotpAlgorithm::Sha1, 9, 30).err(),
+            Some(TotpParseError::Parameters)
+        );
+        assert!(totp_from_base32(long, TotpAlgorithm::Sha1, 8, 15).is_ok());
+        assert!(totp_from_base32(long, TotpAlgorithm::Sha1, 8, 120).is_ok());
+        assert_eq!(
+            totp_from_base32(long, TotpAlgorithm::Sha1, 6, 14).err(),
+            Some(TotpParseError::Parameters)
+        );
+        assert_eq!(
+            totp_from_base32(long, TotpAlgorithm::Sha1, 6, 121).err(),
+            Some(TotpParseError::Parameters)
+        );
+    }
+
+    #[test]
+    fn eighty_bit_base32_secret_is_accepted() {
+        let params =
+            totp_from_base32("JBSWY3DPEHPK3PXP", TotpAlgorithm::Sha1, 6, 30).expect("80-bit");
+        assert_eq!(params.secret.expose_secret().len(), 10);
+        let code = totp_code(&params, 1_234_567_890).expect("code");
+        assert_eq!(code.code.len(), 6);
+        assert!(code
+            .code
+            .chars()
+            .all(|character| character.is_ascii_digit()));
+        let parsed = totp_from_otpauth(
+            "otpauth://totp/Example:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example&digits=6&period=30",
+        )
+        .expect("otpauth");
+        assert_eq!(parsed.secret.expose_secret(), params.secret.expose_secret());
+    }
+
+    #[test]
+    fn code_changes_on_the_step_boundary() {
+        let params = rfc_params(b"12345678901234567890", TotpAlgorithm::Sha1);
+        let at_start = totp_code(&params, 30).expect("start");
+        let at_end = totp_code(&params, 59).expect("end");
+        let at_next = totp_code(&params, 60).expect("next");
+        assert_eq!(at_end.code, "94287082");
+        assert_eq!(at_start.code, at_end.code);
+        assert_ne!(at_end.code, at_next.code);
+        assert_eq!(at_start.seconds_remaining, 30);
+        assert_eq!(at_end.seconds_remaining, 1);
+        assert_eq!(at_next.seconds_remaining, 30);
     }
 
     #[test]

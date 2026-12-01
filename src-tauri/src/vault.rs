@@ -105,6 +105,9 @@ pub enum VaultError {
     /// The requested rolling-backup count is above [`MAX_BACKUP_COUNT`].
     #[error("the backup count is too large")]
     BackupCount,
+    /// [`Vault::delete_backups_from_before_last_rotation`] was called before a rotation.
+    #[error("the data key has not been rotated in this session")]
+    NoRotation,
 }
 
 /// An open vault. Dropping it zeroizes the data key, closes the database, and
@@ -118,6 +121,9 @@ pub struct Vault {
     key_file_required: bool,
     conn: Connection,
     data_key: SecretKey,
+    /// File identities of `.bak.*` and `.daily.*` snapshots that still hold the
+    /// pre-rotation data key. `None` until this session rotates the key.
+    pre_rotation_backups: Option<Vec<u64>>,
 }
 
 impl Vault {
@@ -170,6 +176,7 @@ impl Vault {
             key_file_required: params.key_file_required(),
             conn,
             data_key,
+            pre_rotation_backups: None,
         };
         vault.refresh_daily()?;
         Ok((vault, recovery_key))
@@ -254,6 +261,21 @@ impl Vault {
             )?;
             Ok(())
         })
+    }
+
+    /// Ids of every stored entry, in database order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the table cannot be read.
+    pub fn entry_ids(&self) -> Result<Vec<[u8; 16]>, VaultError> {
+        let mut statement = self.conn.prepare("SELECT id FROM entries")?;
+        let rows = statement.query_map([], |row| row.get::<_, Vec<u8>>(0))?;
+        let mut ids = Vec::new();
+        for row in rows {
+            ids.push(fixed_id(row?)?);
+        }
+        Ok(ids)
     }
 
     /// Decrypt one entry.
@@ -475,6 +497,7 @@ impl Vault {
             key_file_required,
             conn: self_open.conn,
             data_key,
+            pre_rotation_backups: None,
         };
         vault.refresh_daily()?;
         Ok(vault)
@@ -565,43 +588,88 @@ impl Vault {
             )?;
             blob_rows.push((blob.id, sealed));
         }
-        self.mutate(|tx| {
-            for (id, updated_at, sealed) in &entry_rows {
-                tx.execute(
-                    "UPDATE entries
-                     SET nonce = ?1, ciphertext = ?2, updated_at = ?3
-                     WHERE id = ?4",
-                    params![
-                        sealed.nonce.as_slice(),
-                        sealed.ciphertext,
-                        updated_at,
-                        id.as_slice()
-                    ],
-                )?;
-            }
-            for (id, sealed) in &blob_rows {
-                tx.execute(
-                    "UPDATE blobs SET nonce = ?1, ciphertext = ?2 WHERE id = ?3",
-                    params![sealed.nonce.as_slice(), sealed.ciphertext, id.as_slice()],
-                )?;
-            }
+        // The snapshot is taken before the transaction, so a failed commit
+        // leaves the previous vault file unchanged and keeps that snapshot.
+        self.rotate_backups()?;
+        let prior_backups = collect_backup_ids(&self.path)?;
+        let tx = self.conn.transaction()?;
+        for (id, updated_at, sealed) in &entry_rows {
             tx.execute(
-                "UPDATE header
-                 SET salt = ?1, wrapped_data_key = ?2, wrap_nonce = ?3,
-                     recovery_wrapped_data_key = ?4, recovery_nonce = ?5
-                 WHERE id = 1",
+                "UPDATE entries
+                 SET nonce = ?1, ciphertext = ?2, updated_at = ?3
+                 WHERE id = ?4",
                 params![
-                    salt.as_slice(),
-                    master.ciphertext,
-                    master.nonce.as_slice(),
-                    recovery.ciphertext,
-                    recovery.nonce.as_slice()
+                    sealed.nonce.as_slice(),
+                    sealed.ciphertext,
+                    updated_at,
+                    id.as_slice()
                 ],
             )?;
-            Ok(())
-        })?;
+        }
+        for (id, sealed) in &blob_rows {
+            tx.execute(
+                "UPDATE blobs SET nonce = ?1, ciphertext = ?2 WHERE id = ?3",
+                params![sealed.nonce.as_slice(), sealed.ciphertext, id.as_slice()],
+            )?;
+        }
+        tx.execute(
+            "UPDATE header
+             SET salt = ?1, wrapped_data_key = ?2, wrap_nonce = ?3,
+                 recovery_wrapped_data_key = ?4, recovery_nonce = ?5
+             WHERE id = 1",
+            params![
+                salt.as_slice(),
+                master.ciphertext,
+                master.nonce.as_slice(),
+                recovery.ciphertext,
+                recovery.nonce.as_slice()
+            ],
+        )?;
+        confirm_rotation(&tx, kek, &new_key, &recovery_key, &entries, &blobs)?;
+        tx.commit()?;
         self.data_key = new_key;
+        self.pre_rotation_backups = Some(prior_backups);
         Ok(recovery_key)
+    }
+
+    /// Delete `.bak.*` and `.daily.*` files that still hold the pre-rotation data key.
+    ///
+    /// The caller offers this after a rotation. Later snapshots are left in place.
+    /// Identities are file inodes, so a later rename of an old snapshot is still removed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`VaultError::NoRotation`] when this session has not rotated the data key.
+    pub fn delete_backups_from_before_last_rotation(&mut self) -> Result<usize, VaultError> {
+        let Some(ids) = self.pre_rotation_backups.clone() else {
+            return Err(VaultError::NoRotation);
+        };
+        let removed = delete_backup_ids(&self.path, &ids)?;
+        self.pre_rotation_backups = Some(Vec::new());
+        Ok(removed)
+    }
+
+    /// Write a new vault with a new data key. The live data key is not wrapped in the copy.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the destination exists or a row cannot be copied.
+    pub fn export_encrypted(
+        &self,
+        path: &Path,
+        password: &[u8],
+        params: &KdfParams,
+    ) -> Result<SecretKey, VaultError> {
+        let entries = self.load_entries()?;
+        let blobs = self.load_blobs()?;
+        let (mut exported, recovery) = Self::create(path, password, None, params, 0)?;
+        for entry in &entries {
+            exported.put_entry(&entry.id, entry.plaintext.expose_secret(), entry.updated_at)?;
+        }
+        for blob in &blobs {
+            exported.put_blob(&blob.id, blob.plaintext.expose_secret())?;
+        }
+        Ok(recovery)
     }
 
     fn load_entries(&self) -> Result<Vec<PlainEntry>, VaultError> {
@@ -969,6 +1037,173 @@ fn prune_daily_snapshots(vault: &Path) -> Result<(), VaultError> {
         }
     }
     Ok(())
+}
+
+fn confirm_rotation(
+    tx: &rusqlite::Transaction<'_>,
+    kek: &SecretKey,
+    new_key: &SecretKey,
+    recovery_key: &SecretKey,
+    entries: &[PlainEntry],
+    blobs: &[PlainBlob],
+) -> Result<(), VaultError> {
+    #[cfg(test)]
+    if FAIL_ROTATION_VERIFY.with(|flag| flag.replace(false)) {
+        return Err(VaultError::Corrupt);
+    }
+    let entry_count: i64 = tx.query_row("SELECT COUNT(*) FROM entries", [], |row| row.get(0))?;
+    let blob_count: i64 = tx.query_row("SELECT COUNT(*) FROM blobs", [], |row| row.get(0))?;
+    if entry_count as usize != entries.len() || blob_count as usize != blobs.len() {
+        return Err(VaultError::Corrupt);
+    }
+    for entry in entries {
+        let sealed = sealed_at(
+            tx,
+            "SELECT nonce, ciphertext FROM entries WHERE id = ?1",
+            &entry.id,
+        )?;
+        let plain = decrypt(new_key, &sealed, &entry_aad(FORMAT_VERSION, &entry.id))?;
+        if plain
+            .expose_secret()
+            .ct_eq(entry.plaintext.expose_secret())
+            .unwrap_u8()
+            != 1
+        {
+            return Err(VaultError::Corrupt);
+        }
+    }
+    for blob in blobs {
+        let sealed = sealed_at(
+            tx,
+            "SELECT nonce, ciphertext FROM blobs WHERE id = ?1",
+            &blob.id,
+        )?;
+        let plain = decrypt(new_key, &sealed, &blob_aad(FORMAT_VERSION, &blob.id))?;
+        if plain
+            .expose_secret()
+            .ct_eq(blob.plaintext.expose_secret())
+            .unwrap_u8()
+            != 1
+        {
+            return Err(VaultError::Corrupt);
+        }
+    }
+    let header = read_header(tx)?;
+    let master = unwrap_key(kek, &header.master, &master_wrap_aad(header.version))?;
+    let recovery = unwrap_key(
+        recovery_key,
+        &header.recovery,
+        &recovery_wrap_aad(header.version),
+    )?;
+    if master
+        .expose_secret()
+        .ct_eq(new_key.expose_secret())
+        .unwrap_u8()
+        != 1
+        || recovery
+            .expose_secret()
+            .ct_eq(new_key.expose_secret())
+            .unwrap_u8()
+            != 1
+    {
+        return Err(VaultError::Corrupt);
+    }
+    Ok(())
+}
+
+fn sealed_at(conn: &Connection, sql: &str, id: &[u8; 16]) -> Result<Sealed, VaultError> {
+    let row = conn
+        .query_row(sql, params![id.as_slice()], |row| {
+            Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, Vec<u8>>(1)?))
+        })
+        .optional()?;
+    let Some((nonce, ciphertext)) = row else {
+        return Err(VaultError::Corrupt);
+    };
+    Ok(Sealed {
+        nonce: fixed_nonce(nonce)?,
+        ciphertext,
+    })
+}
+
+fn collect_backup_ids(vault: &Path) -> Result<Vec<u64>, VaultError> {
+    let mut ids = Vec::new();
+    for path in backup_paths(vault)? {
+        ids.push(file_identity(&fs::metadata(&path)?));
+    }
+    Ok(ids)
+}
+
+fn delete_backup_ids(vault: &Path, ids: &[u64]) -> Result<usize, VaultError> {
+    let mut removed = 0;
+    for path in backup_paths(vault)? {
+        let identity = file_identity(&fs::metadata(&path)?);
+        if ids.contains(&identity) {
+            fs::remove_file(path)?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
+fn backup_paths(vault: &Path) -> Result<Vec<PathBuf>, VaultError> {
+    let Some(parent) = vault
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    else {
+        return Ok(Vec::new());
+    };
+    let Some(vault_name) = vault.file_name().and_then(|name| name.to_str()) else {
+        return Ok(Vec::new());
+    };
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(parent)? {
+        let entry = entry?;
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        if is_backup_name(vault_name, &name) {
+            paths.push(entry.path());
+        }
+    }
+    Ok(paths)
+}
+
+fn is_backup_name(vault_name: &str, file_name: &str) -> bool {
+    let rolling = format!("{vault_name}.bak.");
+    let daily = format!("{vault_name}.daily.");
+    if let Some(rest) = file_name.strip_prefix(&rolling) {
+        return !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit());
+    }
+    file_name.strip_prefix(&daily).is_some_and(is_ymd)
+}
+
+fn file_identity(meta: &std::fs::Metadata) -> u64 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        meta.ino()
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_index().unwrap_or(0)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = meta;
+        0
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static FAIL_ROTATION_VERIFY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn fail_next_rotation_verify() {
+    FAIL_ROTATION_VERIFY.with(|flag| flag.set(true));
 }
 
 fn is_ymd(date: &str) -> bool {
@@ -1649,5 +1884,97 @@ mod tests {
                 .expose_secret(),
             b"production-entry"
         );
+    }
+
+    #[test]
+    fn a_failed_rotation_does_not_commit() {
+        let Some(params) = params_if_allowed() else {
+            return;
+        };
+        let dir = TmpDir::new();
+        let path = dir.join("vault.db");
+        let entry_id = [4u8; 16];
+        let (mut vault, _) =
+            Vault::create(&path, b"old-password-value", None, &params, 1).expect("create");
+        vault.put_entry(&entry_id, b"kept", 1).expect("entry");
+        fail_next_rotation_verify();
+        assert!(matches!(
+            vault.change_password_and_rotate_data_key(
+                b"old-password-value",
+                None,
+                b"new-password-value"
+            ),
+            Err(VaultError::Corrupt)
+        ));
+        assert_eq!(
+            vault
+                .get_entry(&entry_id)
+                .expect("still old")
+                .expose_secret(),
+            b"kept"
+        );
+        assert!(matches!(
+            vault.delete_backups_from_before_last_rotation(),
+            Err(VaultError::NoRotation)
+        ));
+    }
+
+    #[test]
+    fn deleting_pre_rotation_backups_keeps_later_snapshots() {
+        let Some(params) = params_if_allowed() else {
+            return;
+        };
+        let dir = TmpDir::new();
+        let path = dir.join("vault.db");
+        let first = [5u8; 16];
+        let second = [6u8; 16];
+        let (mut vault, _) =
+            Vault::create(&path, b"old-password-value", None, &params, 3).expect("create");
+        vault
+            .put_entry(&first, b"before-rotation", 1)
+            .expect("entry");
+        vault
+            .change_password_and_rotate_data_key(b"old-password-value", None, b"new-password-value")
+            .expect("rotate");
+        vault
+            .put_entry(&second, b"after-rotation", 2)
+            .expect("later edit");
+        let removed = vault
+            .delete_backups_from_before_last_rotation()
+            .expect("delete old snapshots");
+        assert!(removed >= 1);
+        assert!(sibling(&path, ".bak.1").exists());
+        let daily = sibling(
+            &path,
+            &format!(".daily.{}", utc_date_stamp(SystemTime::now())),
+        );
+        assert!(!daily.exists());
+        let backup = Vault::open(&sibling(&path, ".bak.1"), b"new-password-value", None, 0)
+            .expect("post-rotation snapshot");
+        assert_eq!(
+            backup.get_entry(&first).expect("kept").expose_secret(),
+            b"before-rotation"
+        );
+        assert!(matches!(
+            backup.get_entry(&second),
+            Err(VaultError::NotFound)
+        ));
+        let exported = dir.join("export.db");
+        let recovery = vault
+            .export_encrypted(&exported, b"export-password", &params)
+            .expect("export");
+        drop(vault);
+        assert!(matches!(
+            Vault::open(&exported, b"new-password-value", None, 0),
+            Err(VaultError::Crypto(CryptoError::Authentication))
+        ));
+        let copy = Vault::open(&exported, b"export-password", None, 0).expect("exported");
+        assert_eq!(
+            copy.get_entry(&first).expect("copied").expose_secret(),
+            b"before-rotation"
+        );
+        drop(copy);
+        Vault::open_with_recovery(&exported, encode_recovery_key(&recovery).expose_secret(), 0)
+            .expect("export recovery");
     }
 }

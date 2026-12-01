@@ -371,7 +371,10 @@ fn check_password(password: &[u8]) -> Result<(), CryptoError> {
     }
 }
 
-/// SHA-256(domain || length || bytes), used as the Argon2 secret.
+/// SHA-256(domain || u64-le length || bytes), used as the Argon2 secret.
+///
+/// The length is always 8 bytes. Files longer than [`KEY_FILE_MAX_LEN`] are
+/// rejected before this runs.
 fn key_file_secret(key_file: &[u8]) -> Zeroizing<[u8; KEY_LEN]> {
     let mut hasher = Sha256::new();
     hasher.update(KEY_FILE_HASH_DOMAIN);
@@ -769,6 +772,39 @@ mod tests {
         );
         expected.zeroize();
         raw_out.zeroize();
+    }
+
+    #[test]
+    fn key_file_length_is_a_fixed_width_integer_and_the_size_is_capped() {
+        let file = [0xABu8; 16];
+        let mut hashed = Sha256::new();
+        hashed.update(KEY_FILE_HASH_DOMAIN);
+        let length = 16u64.to_le_bytes();
+        assert_eq!(length.len(), 8);
+        hashed.update(length);
+        hashed.update(file);
+        assert_eq!(
+            key_file_secret(&file).as_slice(),
+            hashed.finalize().as_slice()
+        );
+
+        let mut decimal = Sha256::new();
+        decimal.update(KEY_FILE_HASH_DOMAIN);
+        decimal.update(b"16");
+        decimal.update(file);
+        assert_ne!(
+            key_file_secret(&file).as_slice(),
+            decimal.finalize().as_slice()
+        );
+
+        let params = weak().with_key_file(true);
+        let salt = [0x5Au8; SALT_LEN];
+        let too_big = vec![0x22u8; KEY_FILE_MAX_LEN + 1];
+        assert_eq!(
+            derive_kek_inner(b"password", Some(&too_big), &salt, &params).err(),
+            Some(CryptoError::KeyFileSize)
+        );
+        assert_eq!(KEY_FILE_MAX_LEN, 1024 * 1024);
     }
 
     #[test]

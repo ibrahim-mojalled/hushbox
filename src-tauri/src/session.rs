@@ -1,0 +1,838 @@
+//! The unlocked vault, the auto-lock clock, and the clipboard secret.
+//!
+//! Commands other than unlock and create call [`Session::ensure_unlocked`]
+//! first. A locked session returns [`CommandError::Locked`] and nothing else.
+
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
+
+use secrecy::{ExposeSecret, SecretString};
+use subtle::ConstantTimeEq;
+use zeroize::Zeroize;
+
+use crate::crypto::{encode_recovery_key, random_key, KdfParams, SecretKey};
+use crate::generator::{
+    generate_passphrase, generate_password, PassphraseOptions, PasswordOptions,
+};
+use crate::model::{AttachmentRef, Entry, EntrySummary, EntryView, ModelError, SecretField};
+use crate::platform::SecretClipboard;
+use crate::totp::{totp_code, totp_from_base32, TotpCode};
+use crate::vault::{Vault, VaultError, DEFAULT_BACKUP_COUNT, MAX_ATTACHMENT_BYTES};
+
+/// How long an unlocked vault stays open with no activity.
+pub const DEFAULT_LOCK_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+
+/// Wall-clock movement beyond the monotonic clock by more than this locks the vault.
+const WALL_JUMP_SLACK: Duration = Duration::from_secs(15);
+
+/// One error for every command that runs while the vault is locked.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum CommandError {
+    /// The session has no unlocked vault.
+    #[error("the vault is locked")]
+    Locked,
+    /// Wrong password, wrong key file, and a damaged header share this error.
+    #[error("could not open the vault")]
+    UnlockFailed,
+    /// The file could not be read or written. The path is not included.
+    #[error("the vault file could not be used")]
+    Unavailable,
+    /// Another process holds the vault lock.
+    #[error("the vault is already open in another process")]
+    InUse,
+    /// The file is a future vault format.
+    #[error("this vault uses a format this version of Vault cannot open")]
+    Version,
+    /// The id is not in the vault.
+    #[error("that item was not found")]
+    NotFound,
+    /// The request was refused. The message is the same for every cause.
+    #[error("the request was not valid")]
+    Rejected,
+    /// The clipboard could not be changed.
+    #[error("the clipboard could not be updated")]
+    Clipboard,
+}
+
+/// Inactivity timeout and whether minimizing the window locks the vault.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockPolicy {
+    /// `Duration::ZERO` disables the inactivity timer. Suspend and session lock still apply.
+    pub timeout: Duration,
+    /// When set, minimizing the window locks the vault.
+    pub lock_on_minimize: bool,
+}
+
+impl Default for LockPolicy {
+    fn default() -> Self {
+        Self {
+            timeout: DEFAULT_LOCK_TIMEOUT,
+            lock_on_minimize: false,
+        }
+    }
+}
+
+/// A generated password or passphrase the UI is allowed to show, plus its entropy.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Generated {
+    /// The generated text.
+    pub value: String,
+    /// Estimated entropy, in bits.
+    pub entropy_bits: f64,
+}
+
+/// An unlocked vault, or a locked session when `vault` is absent.
+pub struct Session {
+    vault: Option<Vault>,
+    policy: LockPolicy,
+    activity: Instant,
+    mark_mono: Instant,
+    mark_wall: SystemTime,
+    copied: Option<SecretString>,
+    clipboard: Box<dyn SecretClipboard>,
+}
+
+impl Session {
+    /// A locked session with the given clipboard.
+    pub fn new(clipboard: Box<dyn SecretClipboard>) -> Self {
+        let now = Instant::now();
+        Self {
+            vault: None,
+            policy: LockPolicy::default(),
+            activity: now,
+            mark_mono: now,
+            mark_wall: SystemTime::now(),
+            copied: None,
+            clipboard,
+        }
+    }
+
+    /// Whether a data key is in memory.
+    pub fn is_unlocked(&self) -> bool {
+        self.vault.is_some()
+    }
+
+    /// The current auto-lock policy. This contains no secrets.
+    pub fn policy(&self) -> &LockPolicy {
+        &self.policy
+    }
+
+    /// Lock if the inactivity timer or a wall-clock jump says so.
+    ///
+    /// Returns whether the call locked the vault.
+    pub fn poll_at(&mut self, mono: Instant, wall: SystemTime) -> bool {
+        if !self.should_lock(mono, wall) {
+            if self.vault.is_some() {
+                self.mark_mono = mono;
+                self.mark_wall = wall;
+            }
+            return false;
+        }
+        self.lock_now();
+        true
+    }
+
+    /// Check the clocks and report [`CommandError::Locked`] when no vault is open.
+    ///
+    /// A successful check counts as activity.
+    pub fn ensure_unlocked(&mut self) -> Result<(), CommandError> {
+        let _ = self.poll_at(Instant::now(), SystemTime::now());
+        if self.vault.is_none() {
+            return Err(CommandError::Locked);
+        }
+        self.touch(Instant::now(), SystemTime::now());
+        Ok(())
+    }
+
+    /// Create a vault and leave it unlocked. Returns the recovery key, shown once.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Rejected`] when the password or parameters are refused,
+    /// and [`CommandError::Unavailable`] when the file cannot be created.
+    pub fn create_vault(
+        &mut self,
+        path: &Path,
+        password: &[u8],
+        key_file: Option<&[u8]>,
+        params: &KdfParams,
+    ) -> Result<String, CommandError> {
+        self.lock_now();
+        let (vault, recovery) =
+            Vault::create(path, password, key_file, params, DEFAULT_BACKUP_COUNT)
+                .map_err(map_open_error)?;
+        self.vault = Some(vault);
+        self.touch(Instant::now(), SystemTime::now());
+        Ok(encode_recovery_key(&recovery).expose_secret().to_string())
+    }
+
+    /// Open a vault with the master password.
+    ///
+    /// Wrong password, a wrong or missing key file, and a damaged header all
+    /// return [`CommandError::UnlockFailed`].
+    ///
+    /// # Errors
+    ///
+    /// See [`CommandError::UnlockFailed`].
+    pub fn unlock(
+        &mut self,
+        path: &Path,
+        password: &[u8],
+        key_file: Option<&[u8]>,
+    ) -> Result<(), CommandError> {
+        self.lock_now();
+        let vault =
+            Vault::open(path, password, key_file, DEFAULT_BACKUP_COUNT).map_err(map_open_error)?;
+        self.vault = Some(vault);
+        self.touch(Instant::now(), SystemTime::now());
+        Ok(())
+    }
+
+    /// Open a vault with the recovery key. The key file is not used.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::UnlockFailed`] for a bad key or a damaged file.
+    pub fn unlock_with_recovery(
+        &mut self,
+        path: &Path,
+        recovery: &str,
+    ) -> Result<(), CommandError> {
+        self.lock_now();
+        let vault = Vault::open_with_recovery(path, recovery, DEFAULT_BACKUP_COUNT)
+            .map_err(map_open_error)?;
+        self.vault = Some(vault);
+        self.touch(Instant::now(), SystemTime::now());
+        Ok(())
+    }
+
+    /// Lock the vault. Already-locked is [`CommandError::Locked`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Locked`] when the vault is already locked.
+    pub fn lock_vault(&mut self) -> Result<(), CommandError> {
+        if self.vault.is_none() {
+            return Err(CommandError::Locked);
+        }
+        self.lock_now();
+        Ok(())
+    }
+
+    /// Entry summaries. Notes and secrets are not included.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Locked`] when the vault is locked.
+    pub fn list_entries(&mut self) -> Result<Vec<EntrySummary>, CommandError> {
+        self.ensure_unlocked()?;
+        Ok(self
+            .entries()?
+            .into_iter()
+            .map(|entry| entry.summary())
+            .collect())
+    }
+
+    /// Search in Rust. The query may match notes, but notes are not returned.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Locked`] when the vault is locked.
+    pub fn search_entries(&mut self, query: &str) -> Result<Vec<EntrySummary>, CommandError> {
+        self.ensure_unlocked()?;
+        let needle = query.to_lowercase();
+        Ok(self
+            .entries()?
+            .into_iter()
+            .filter(|entry| needle.is_empty() || entry_matches(entry, &needle))
+            .map(|entry| entry.summary())
+            .collect())
+    }
+
+    /// The open entry, with secrets removed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::NotFound`] when the id is absent.
+    pub fn read_entry(&mut self, id: &str) -> Result<EntryView, CommandError> {
+        self.ensure_unlocked()?;
+        Ok(self.entry(id)?.view())
+    }
+
+    /// One field of one entry.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::NotFound`] when the field is absent.
+    pub fn reveal_field(&mut self, id: &str, field: &SecretField) -> Result<String, CommandError> {
+        self.ensure_unlocked()?;
+        self.entry(id)?.reveal(field).map_err(map_model)
+    }
+
+    /// Copy one field in Rust. The value is not returned.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Clipboard`] when the clipboard rejects the write.
+    pub fn copy_field(&mut self, id: &str, field: &SecretField) -> Result<(), CommandError> {
+        self.ensure_unlocked()?;
+        let value = self.entry(id)?.reveal(field).map_err(map_model)?;
+        self.clipboard
+            .set_secret(&value)
+            .map_err(|_| CommandError::Clipboard)?;
+        self.copied = Some(SecretString::from(value));
+        Ok(())
+    }
+
+    /// Insert or replace an entry. Returns its id.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Rejected`] when the entry has no name.
+    pub fn save_entry(&mut self, mut entry: Entry) -> Result<String, CommandError> {
+        self.ensure_unlocked()?;
+        if entry.id.is_empty() {
+            entry.id = new_id()?;
+            let now = unix_now();
+            entry.created_at = now;
+            entry.updated_at = now;
+        } else {
+            if let Ok(existing) = self.entry(&entry.id) {
+                entry.created_at = existing.created_at;
+            }
+            entry.updated_at = unix_now();
+        }
+        entry.validate().map_err(map_model)?;
+        self.write_entry(&entry)?;
+        Ok(entry.id)
+    }
+
+    /// Delete an entry and its blobs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::NotFound`] when the id is absent.
+    pub fn delete_entry(&mut self, id: &str) -> Result<(), CommandError> {
+        self.ensure_unlocked()?;
+        let entry = self.entry(id)?;
+        let vault = self.vault_mut()?;
+        for attachment in &entry.attachments {
+            if let Ok(blob_id) = parse_id(&attachment.blob_id) {
+                let _ = vault.delete_blob(&blob_id);
+            }
+        }
+        let id = parse_id(id)?;
+        self.vault_mut()?.delete_entry(&id).map_err(map_vault)
+    }
+
+    /// Read a file chosen by the caller and attach it. The path is not stored.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Rejected`] when the file is larger than 10 MiB.
+    pub fn import_attachment(
+        &mut self,
+        entry_id: &str,
+        path: &Path,
+    ) -> Result<AttachmentRef, CommandError> {
+        self.ensure_unlocked()?;
+        let mut entry = self.entry(entry_id)?;
+        let meta = fs::metadata(path).map_err(|_| CommandError::Unavailable)?;
+        if meta.len() > MAX_ATTACHMENT_BYTES as u64 {
+            return Err(CommandError::Rejected);
+        }
+        let bytes = fs::read(path).map_err(|_| CommandError::Unavailable)?;
+        if bytes.len() > MAX_ATTACHMENT_BYTES {
+            return Err(CommandError::Rejected);
+        }
+        let blob_id = new_id()?;
+        let raw_id = parse_id(&blob_id)?;
+        self.vault_mut()?
+            .put_blob(&raw_id, &bytes)
+            .map_err(map_vault)?;
+        let reference = AttachmentRef {
+            blob_id,
+            filename: path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("attachment")
+                .to_string(),
+            size: bytes.len() as u64,
+            mime: mime_for(path),
+        };
+        entry.attachments.push(reference.clone());
+        entry.updated_at = unix_now();
+        self.write_entry(&entry)?;
+        Ok(reference)
+    }
+
+    /// Write one attachment to a path the caller chose.
+    ///
+    /// The bytes are plaintext at that path. The UI must warn before calling this.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::NotFound`] when the blob is absent.
+    pub fn export_attachment(&mut self, blob_id: &str, path: &Path) -> Result<(), CommandError> {
+        self.ensure_unlocked()?;
+        let id = parse_id(blob_id)?;
+        let bytes = self.vault_mut()?.get_blob(&id).map_err(map_vault)?;
+        write_private(path, bytes.expose_secret())
+    }
+
+    /// Remove an attachment from an entry and delete its blob.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::NotFound`] when the entry or blob is absent.
+    pub fn remove_attachment(&mut self, entry_id: &str, blob_id: &str) -> Result<(), CommandError> {
+        self.ensure_unlocked()?;
+        let mut entry = self.entry(entry_id)?;
+        let before = entry.attachments.len();
+        entry.attachments.retain(|item| item.blob_id != blob_id);
+        if entry.attachments.len() == before {
+            return Err(CommandError::NotFound);
+        }
+        let id = parse_id(blob_id)?;
+        self.vault_mut()?.delete_blob(&id).map_err(map_vault)?;
+        entry.updated_at = unix_now();
+        self.write_entry(&entry)
+    }
+
+    /// Generate a password.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Rejected`] when the options are refused.
+    pub fn generate_password(
+        &mut self,
+        options: &PasswordOptions,
+    ) -> Result<Generated, CommandError> {
+        self.ensure_unlocked()?;
+        let generated = generate_password(options).map_err(|_| CommandError::Rejected)?;
+        Ok(Generated {
+            value: generated.value.expose_secret().to_string(),
+            entropy_bits: generated.entropy_bits,
+        })
+    }
+
+    /// Generate a passphrase. The default is 6 words and includes entropy.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Rejected`] when the options are refused.
+    pub fn generate_passphrase(
+        &mut self,
+        options: &PassphraseOptions,
+    ) -> Result<Generated, CommandError> {
+        self.ensure_unlocked()?;
+        let generated = generate_passphrase(options).map_err(|_| CommandError::Rejected)?;
+        Ok(Generated {
+            value: generated.value.expose_secret().to_string(),
+            entropy_bits: generated.entropy_bits,
+        })
+    }
+
+    /// The current TOTP code for an entry. The secret is not returned.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::NotFound`] when the entry has no TOTP secret.
+    pub fn entry_totp(&mut self, id: &str, unix_time: u64) -> Result<TotpCode, CommandError> {
+        self.ensure_unlocked()?;
+        let entry = self.entry(id)?;
+        let totp = entry.totp.as_ref().ok_or(CommandError::NotFound)?;
+        let params = totp_from_base32(&totp.secret, totp.algorithm, totp.digits, totp.period)
+            .map_err(|_| CommandError::Rejected)?;
+        totp_code(&params, unix_time).map_err(|_| CommandError::Rejected)
+    }
+
+    /// Change the master password without rotating the data key.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::UnlockFailed`] when the current password is wrong.
+    pub fn change_password(
+        &mut self,
+        current: &[u8],
+        key_file: Option<&[u8]>,
+        new_password: &[u8],
+    ) -> Result<(), CommandError> {
+        self.ensure_unlocked()?;
+        self.vault_mut()?
+            .change_password(current, key_file, new_password)
+            .map_err(map_open_error)
+    }
+
+    /// Change the password, rotate the data key, and return the new recovery key.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::UnlockFailed`] when the current password is wrong.
+    pub fn rotate_password(
+        &mut self,
+        current: &[u8],
+        key_file: Option<&[u8]>,
+        new_password: &[u8],
+    ) -> Result<String, CommandError> {
+        self.ensure_unlocked()?;
+        let recovery = self
+            .vault_mut()?
+            .change_password_and_rotate_data_key(current, key_file, new_password)
+            .map_err(map_open_error)?;
+        Ok(recovery_text(&recovery))
+    }
+
+    /// Replace the recovery key. Old backups stay readable with the previous key.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Locked`] when the vault is locked.
+    pub fn regenerate_recovery(&mut self) -> Result<String, CommandError> {
+        self.ensure_unlocked()?;
+        let recovery = self
+            .vault_mut()?
+            .regenerate_recovery_key()
+            .map_err(map_vault)?;
+        Ok(recovery_text(&recovery))
+    }
+
+    /// Rotate the data key and replace the recovery key.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::UnlockFailed`] when the current password is wrong.
+    pub fn rotate_recovery(
+        &mut self,
+        current: &[u8],
+        key_file: Option<&[u8]>,
+    ) -> Result<String, CommandError> {
+        self.ensure_unlocked()?;
+        let recovery = self
+            .vault_mut()?
+            .regenerate_recovery_key_and_rotate_data_key(current, key_file)
+            .map_err(map_open_error)?;
+        Ok(recovery_text(&recovery))
+    }
+
+    /// Delete snapshots taken before the last data-key rotation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Rejected`] when this session has not rotated the key.
+    pub fn delete_old_backups(&mut self) -> Result<usize, CommandError> {
+        self.ensure_unlocked()?;
+        self.vault_mut()?
+            .delete_backups_from_before_last_rotation()
+            .map_err(map_vault)
+    }
+
+    /// Export under a new data key. The live key is not wrapped in the copy.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Rejected`] when the destination exists.
+    pub fn export_vault(
+        &mut self,
+        path: &Path,
+        password: &[u8],
+        params: &KdfParams,
+    ) -> Result<String, CommandError> {
+        self.ensure_unlocked()?;
+        let recovery = self
+            .vault_mut()?
+            .export_encrypted(path, password, params)
+            .map_err(map_vault)?;
+        Ok(recovery_text(&recovery))
+    }
+
+    /// Record activity so the inactivity timer starts again.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Locked`] when the vault is locked.
+    pub fn note_activity(&mut self) -> Result<(), CommandError> {
+        self.ensure_unlocked()
+    }
+
+    /// Change the auto-lock policy.
+    ///
+    /// A timeout of zero disables the inactivity timer. Any other value must be
+    /// from 30 seconds through 24 hours.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Rejected`] when the timeout is outside that range.
+    pub fn set_lock_policy(
+        &mut self,
+        timeout: Duration,
+        lock_on_minimize: bool,
+    ) -> Result<(), CommandError> {
+        self.ensure_unlocked()?;
+        if !timeout.is_zero()
+            && !(Duration::from_secs(30)..=Duration::from_secs(24 * 60 * 60)).contains(&timeout)
+        {
+            return Err(CommandError::Rejected);
+        }
+        self.policy = LockPolicy {
+            timeout,
+            lock_on_minimize,
+        };
+        Ok(())
+    }
+
+    /// Lock because the window was minimized, when that option is on.
+    pub fn note_minimized(&mut self) {
+        if self.policy.lock_on_minimize {
+            self.note_os_lock();
+        }
+    }
+
+    /// Lock because the OS suspended or the session was locked.
+    pub fn note_os_lock(&mut self) {
+        if self.vault.is_some() {
+            self.lock_now();
+        }
+    }
+
+    fn lock_now(&mut self) {
+        self.clear_clipboard_if_ours();
+        self.vault = None;
+    }
+
+    fn clear_clipboard_if_ours(&mut self) {
+        let Some(copied) = self.copied.take() else {
+            return;
+        };
+        if let Ok(Some(current)) = self.clipboard.read() {
+            if same_secret(&current, copied.expose_secret()) {
+                let _ = self.clipboard.clear();
+            }
+        }
+    }
+
+    fn should_lock(&self, mono: Instant, wall: SystemTime) -> bool {
+        let Some(_) = &self.vault else {
+            return false;
+        };
+        let mono_delta = mono.saturating_duration_since(self.mark_mono);
+        match wall.duration_since(self.mark_wall) {
+            Ok(wall_delta) if wall_delta > mono_delta.saturating_add(WALL_JUMP_SLACK) => {
+                return true
+            }
+            Err(_) => {
+                let backward = self.mark_wall.duration_since(wall).unwrap_or_default();
+                if backward > WALL_JUMP_SLACK {
+                    return true;
+                }
+            }
+            Ok(_) => {}
+        }
+        !self.policy.timeout.is_zero()
+            && mono.saturating_duration_since(self.activity) >= self.policy.timeout
+    }
+
+    fn touch(&mut self, mono: Instant, wall: SystemTime) {
+        self.activity = mono;
+        self.mark_mono = mono;
+        self.mark_wall = wall;
+    }
+
+    fn entries(&self) -> Result<Vec<Entry>, CommandError> {
+        let vault = self.vault.as_ref().ok_or(CommandError::Locked)?;
+        let mut entries = Vec::new();
+        for id in vault.entry_ids().map_err(map_vault)? {
+            entries.push(decode_entry(&vault.get_entry(&id).map_err(map_vault)?)?);
+        }
+        Ok(entries)
+    }
+
+    fn entry(&self, id: &str) -> Result<Entry, CommandError> {
+        let raw = parse_id(id)?;
+        let vault = self.vault.as_ref().ok_or(CommandError::Locked)?;
+        decode_entry(&vault.get_entry(&raw).map_err(map_vault)?)
+    }
+
+    fn write_entry(&mut self, entry: &Entry) -> Result<(), CommandError> {
+        let id = parse_id(&entry.id)?;
+        let mut bytes = serde_json::to_vec(entry).map_err(|_| CommandError::Rejected)?;
+        let result = self
+            .vault_mut()?
+            .put_entry(&id, &bytes, entry.updated_at)
+            .map_err(map_vault);
+        bytes.zeroize();
+        result
+    }
+
+    fn vault_mut(&mut self) -> Result<&mut Vault, CommandError> {
+        self.vault.as_mut().ok_or(CommandError::Locked)
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.clear_clipboard_if_ours();
+    }
+}
+
+fn decode_entry(bytes: &secrecy::SecretSlice<u8>) -> Result<Entry, CommandError> {
+    serde_json::from_slice(bytes.expose_secret()).map_err(|_| CommandError::Rejected)
+}
+
+fn entry_matches(entry: &Entry, needle: &str) -> bool {
+    let mut fields = vec![
+        entry.name.clone(),
+        entry.username.clone(),
+        entry.app.clone(),
+        entry.notes.clone(),
+    ];
+    fields.extend(entry.websites.iter().cloned());
+    fields.extend(entry.tags.iter().cloned());
+    fields
+        .iter()
+        .any(|field| field.to_lowercase().contains(needle))
+}
+
+fn recovery_text(key: &SecretKey) -> String {
+    encode_recovery_key(key).expose_secret().to_string()
+}
+
+fn same_secret(left: &str, right: &str) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    left.as_bytes().ct_eq(right.as_bytes()).unwrap_u8() == 1
+}
+
+fn new_id() -> Result<String, CommandError> {
+    let key = random_key().map_err(|_| CommandError::Unavailable)?;
+    Ok(encode_id(
+        key.expose_secret()[..16].try_into().expect("16 bytes"),
+    ))
+}
+
+fn encode_id(id: [u8; 16]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(32);
+    for byte in id {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn parse_id(text: &str) -> Result<[u8; 16], CommandError> {
+    if text.len() != 32 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(CommandError::Rejected);
+    }
+    let mut id = [0u8; 16];
+    for (index, byte) in id.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[index * 2..index * 2 + 2], 16)
+            .map_err(|_| CommandError::Rejected)?;
+    }
+    Ok(id)
+}
+
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn mime_for(path: &Path) -> String {
+    match path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "pdf" => "application/pdf",
+        "txt" => "text/plain",
+        _ => "application/octet-stream",
+    }
+    .to_string()
+}
+
+fn write_private(path: &Path, bytes: &[u8]) -> Result<(), CommandError> {
+    if path.exists() {
+        return Err(CommandError::Rejected);
+    }
+    let tmp = sibling(path, ".tmp");
+    {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .map_err(|_| CommandError::Unavailable)?;
+        file.write_all(bytes)
+            .map_err(|_| CommandError::Unavailable)?;
+        file.sync_all().map_err(|_| CommandError::Unavailable)?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
+    }
+    fs::rename(&tmp, path).map_err(|_| CommandError::Unavailable)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+fn sibling(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path
+        .file_name()
+        .unwrap_or_else(|| std::ffi::OsStr::new("export"))
+        .to_os_string();
+    name.push(suffix);
+    path.with_file_name(name)
+}
+
+impl serde::Serialize for CommandError {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+fn map_model(error: ModelError) -> CommandError {
+    match error {
+        ModelError::NotFound => CommandError::NotFound,
+        ModelError::Invalid => CommandError::Rejected,
+    }
+}
+
+fn map_vault(error: VaultError) -> CommandError {
+    match error {
+        VaultError::NotFound => CommandError::NotFound,
+        VaultError::Locked => CommandError::InUse,
+        VaultError::UnsupportedVersion => CommandError::Version,
+        VaultError::Io(_) => CommandError::Unavailable,
+        _ => CommandError::Rejected,
+    }
+}
+
+/// Open failures that must be indistinguishable.
+pub fn map_open_error(error: VaultError) -> CommandError {
+    match error {
+        VaultError::Locked => CommandError::InUse,
+        VaultError::UnsupportedVersion => CommandError::Version,
+        VaultError::Io(_) => CommandError::Unavailable,
+        VaultError::NotFound
+        | VaultError::AttachmentTooLarge
+        | VaultError::AlreadyExists
+        | VaultError::BackupCount
+        | VaultError::NoRotation => CommandError::Rejected,
+        VaultError::Crypto(_) | VaultError::Corrupt | VaultError::Database(_) => {
+            CommandError::UnlockFailed
+        }
+    }
+}
