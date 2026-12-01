@@ -395,7 +395,7 @@ fn check_key_file(params: &KdfParams, key_file: Option<&[u8]>) -> Result<(), Cry
 }
 
 /// Fill `dest` from the operating system CSPRNG.
-fn fill_random(dest: &mut [u8]) -> Result<(), CryptoError> {
+pub(crate) fn fill_random(dest: &mut [u8]) -> Result<(), CryptoError> {
     SysRng
         .try_fill_bytes(dest)
         .map_err(|_| CryptoError::Randomness)
