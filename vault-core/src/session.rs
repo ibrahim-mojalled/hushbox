@@ -286,6 +286,21 @@ impl Session {
         Ok(())
     }
 
+    /// Copy text the UI already holds, such as a generated password.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Locked`] when the vault is locked, and
+    /// [`CommandError::Clipboard`] when the clipboard rejects the write.
+    pub fn copy_text(&mut self, value: &str) -> Result<(), CommandError> {
+        self.ensure_unlocked()?;
+        self.clipboard
+            .set_secret(value)
+            .map_err(|_| CommandError::Clipboard)?;
+        self.copied = Some(SecretString::from(value.to_string()));
+        Ok(())
+    }
+
     /// Insert or replace an entry. Returns its id.
     ///
     /// # Errors
@@ -785,6 +800,7 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<(), CommandError> {
         use std::os::unix::fs::PermissionsExt;
         let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
     }
+    crate::vault::sync_containing_dir(path).map_err(|_| CommandError::Unavailable)?;
     Ok(())
 }
 

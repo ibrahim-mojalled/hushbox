@@ -1,0 +1,62 @@
+<script lang="ts">
+  import { call } from "./api";
+  import SecretInput from "./SecretInput.svelte";
+  import { report, vault } from "./state.svelte";
+
+  let password = $state("");
+  let confirm = $state("");
+  let useKeyFile = $state(false);
+
+  $effect(() => {
+    vault.generation;
+    password = "";
+    confirm = "";
+    useKeyFile = false;
+  });
+
+  async function create(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    vault.error = "";
+    if (password.length < 12) {
+      vault.error = "Use at least 12 characters.";
+      return;
+    }
+    if (password !== confirm) {
+      vault.error = "The passwords do not match.";
+      return;
+    }
+    try {
+      vault.recovery = await call<string>("create_vault", { password, useKeyFile });
+      password = "";
+      confirm = "";
+    } catch (error) {
+      report(error);
+    }
+  }
+
+  function saved(): void {
+    vault.recovery = "";
+    vault.screen = "vault";
+  }
+</script>
+
+<section class="panel">
+  <h1>New vault</h1>
+  {#if vault.recovery}
+    <p>This recovery key is shown once. It opens the vault without the password and without the key file.</p>
+    <SecretInput label="Recovery key" bind:value={vault.recovery} />
+    <button type="button" onclick={saved}>I have written it down</button>
+  {:else}
+    <form onsubmit={create}>
+      <SecretInput label="Master password" bind:value={password} minlength={12} />
+      <SecretInput label="Confirm password" bind:value={confirm} minlength={12} />
+      <label class="check">
+        <input type="checkbox" bind:checked={useKeyFile} />
+        Also create a key file
+      </label>
+      <button type="submit">Create vault</button>
+    </form>
+    <button type="button" class="quiet" onclick={() => { vault.error = ""; vault.screen = "login"; }}>Open an existing vault</button>
+  {/if}
+  {#if vault.error}<p class="error">{vault.error}</p>{/if}
+</section>

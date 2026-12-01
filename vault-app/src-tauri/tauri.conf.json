@@ -4,12 +4,21 @@
   "version": "0.1.0",
   "identifier": "com.hushbox.vault",
   "build": {
-    "frontendDist": "../dist",
-    "devUrl": "http://localhost:1420"
+    "beforeDevCommand": {
+      "script": "npm run dev",
+      "cwd": ".."
+    },
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": {
+      "script": "npm run build",
+      "cwd": ".."
+    },
+    "frontendDist": "../dist"
   },
   "app": {
     "withGlobalTauri": false,
     "security": {
+      "capabilities": ["main"],
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'",
       "freezePrototype": true,
       "assetProtocol": {

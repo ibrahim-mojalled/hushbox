@@ -1,0 +1,111 @@
+:root {
+  color: #1c1915;
+  background: #f4f0e8;
+  font-family: system-ui, sans-serif;
+  line-height: 1.4;
+}
+
+body {
+  margin: 0;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  background: #1c1915;
+  color: #f4f0e8;
+  border: 0;
+  border-radius: 6px;
+  padding: 0.4rem 0.7rem;
+}
+
+button.quiet,
+button.selected {
+  background: transparent;
+  color: inherit;
+}
+
+input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid #c8bfb0;
+  border-radius: 6px;
+  background: #fffdf8;
+}
+
+.app {
+  min-height: 100vh;
+  padding: 1.5rem;
+}
+
+.panel,
+.editor,
+section {
+  max-width: 36rem;
+  display: grid;
+  gap: 0.8rem;
+}
+
+.row,
+.actions,
+.bar,
+.split,
+.list ul button {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.bar {
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+
+.split {
+  align-items: start;
+}
+
+.list {
+  width: 16rem;
+}
+
+.list ul {
+  list-style: none;
+  padding: 0;
+}
+
+.list ul button {
+  width: 100%;
+  text-align: left;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.check {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.check input {
+  width: auto;
+}
+
+.error {
+  color: #8c2f2f;
+}
+
+.muted {
+  color: #6d645b;
+}
+
+.secret {
+  font-family: ui-monospace, monospace;
+  background: #fffdf8;
+  padding: 0.6rem;
+  border-radius: 6px;
+}

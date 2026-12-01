@@ -1,5 +1,5 @@
 [package]
-name = "vault"
+name = "vault-core"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.89"
@@ -12,10 +12,8 @@ description = "Offline encrypted password vault"
 [dependencies]
 argon2 = { version = "=0.6.0", features = ["parallel", "zeroize"] }
 chacha20poly1305 = { version = "=0.11.0", features = ["zeroize"] }
-arboard = { version = "=3.7.0", default-features = false, features = ["wayland-data-control"] }
+arboard = { version = "=3.7.0", default-features = false }
 data-encoding = "=2.11.1"
-dbus = "=0.9.12"
-libc = "=0.2.191"
 rand = { version = "=0.10.4", default-features = false, features = ["std", "sys_rng"] }
 rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled", "backup"] }
 secrecy = "=0.10.3"
@@ -26,6 +24,11 @@ subtle = "=2.6.1"
 thiserror = "=2.0.21"
 zeroize = { version = "=1.9.2", features = ["derive"] }
 totp-rs = { version = "=6.0.0", default-features = false, features = ["std", "otpauth", "zeroize"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { version = "=3.7.0", default-features = false, features = ["wayland-data-control"] }
+dbus = "=0.9.12"
+libc = "=0.2.191"
 
 [lib]
 name = "vault"

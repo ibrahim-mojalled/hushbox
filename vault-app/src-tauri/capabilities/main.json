@@ -1,13 +1,9 @@
 {
   "identifier": "main",
-  "description": "Dialogs, clipboard write, and Vault commands. No filesystem, shell, http, or opener.",
+  "description": "Vault commands and the lock event. Dialogs and the clipboard are called from Rust, so the webview has no plugin permissions for them.",
   "windows": ["main"],
   "permissions": [
     "core:event:default",
-    "dialog:allow-open",
-    "dialog:allow-save",
-    "clipboard-manager:allow-write-text",
-    "clipboard-manager:allow-clear",
     "allow-unlock",
     "allow-create-vault",
     "allow-lock-vault",
@@ -16,6 +12,7 @@
     "allow-read-entry",
     "allow-reveal-field",
     "allow-copy-field",
+    "allow-copy-text",
     "allow-save-entry",
     "allow-delete-entry",
     "allow-import-attachment",

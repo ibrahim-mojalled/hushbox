@@ -121,9 +121,11 @@ pub struct Vault {
     key_file_required: bool,
     conn: Connection,
     data_key: SecretKey,
-    /// File identities of `.bak.*` and `.daily.*` snapshots that still hold the
+    /// Stamps of `.bak.*` and `.daily.*` snapshots that still hold the
     /// pre-rotation data key. `None` until this session rotates the key.
-    pre_rotation_backups: Option<Vec<u64>>,
+    /// Each stamp is stored inside that snapshot file, so the match follows a
+    /// rename and does not use an inode or a Windows file index.
+    pre_rotation_backups: Option<Vec<[u8; 16]>>,
 }
 
 impl Vault {
@@ -147,9 +149,23 @@ impl Vault {
             return Err(VaultError::AlreadyExists);
         }
         let lock_file = lock_exclusive(path)?;
-        let tmp = sibling(path, ".tmp");
-        let mut cleanup = RemoveFile::new(&tmp);
-        let conn = Connection::open(&tmp)?;
+        // `create_new` is the overwrite guard. `rename` replaces an existing
+        // file on Unix, so the vault is written at its final path instead of
+        // being moved onto it.
+        let mut cleanup = RemoveFile::new(path);
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .map_err(|error| {
+                if error.kind() == ErrorKind::AlreadyExists {
+                    VaultError::AlreadyExists
+                } else {
+                    VaultError::Io(error)
+                }
+            })?;
+        let conn = Connection::open(path)?;
         configure(&conn)?;
         conn.execute_batch(SCHEMA)?;
 
@@ -161,11 +177,9 @@ impl Vault {
         let recovery = wrap_key(&recovery_key, &data_key, &recovery_wrap_aad(FORMAT_VERSION))?;
         write_header(&conn, params, &salt, &master, &recovery)?;
         close_conn(conn)?;
-        sync_path(&tmp)?;
-        fs::rename(&tmp, path)?;
-        cleanup.disarm();
         restrict(path)?;
         sync_path(path)?;
+        cleanup.disarm();
 
         let conn = Connection::open(path)?;
         configure(&conn)?;
@@ -635,7 +649,8 @@ impl Vault {
     /// Delete `.bak.*` and `.daily.*` files that still hold the pre-rotation data key.
     ///
     /// The caller offers this after a rotation. Later snapshots are left in place.
-    /// Identities are file inodes, so a later rename of an old snapshot is still removed.
+    /// Each snapshot carries a random stamp inside the file, so a later rename
+    /// is still removed. The match does not use an inode or a file index.
     ///
     /// # Errors
     ///
@@ -934,7 +949,11 @@ fn snapshot(src: &Connection, dest: &Path) -> Result<(), VaultError> {
         }
     }
     close_conn(dst)?;
+    stamp_snapshot(&tmp)?;
     sync_path(&tmp)?;
+    if dest.exists() {
+        return Err(VaultError::AlreadyExists);
+    }
     fs::rename(&tmp, dest)?;
     cleanup.disarm();
     restrict(dest)?;
@@ -1126,24 +1145,71 @@ fn sealed_at(conn: &Connection, sql: &str, id: &[u8; 16]) -> Result<Sealed, Vaul
     })
 }
 
-fn collect_backup_ids(vault: &Path) -> Result<Vec<u64>, VaultError> {
+fn collect_backup_ids(vault: &Path) -> Result<Vec<[u8; 16]>, VaultError> {
     let mut ids = Vec::new();
     for path in backup_paths(vault)? {
-        ids.push(file_identity(&fs::metadata(&path)?));
+        if let Some(stamp) = read_snapshot_stamp(&path)? {
+            ids.push(stamp);
+        }
     }
     Ok(ids)
 }
 
-fn delete_backup_ids(vault: &Path, ids: &[u64]) -> Result<usize, VaultError> {
+fn delete_backup_ids(vault: &Path, ids: &[[u8; 16]]) -> Result<usize, VaultError> {
     let mut removed = 0;
     for path in backup_paths(vault)? {
-        let identity = file_identity(&fs::metadata(&path)?);
-        if ids.contains(&identity) {
+        let Some(stamp) = read_snapshot_stamp(&path)? else {
+            continue;
+        };
+        if ids.contains(&stamp) {
             fs::remove_file(path)?;
             removed += 1;
         }
     }
     Ok(removed)
+}
+
+fn stamp_snapshot(path: &Path) -> Result<(), VaultError> {
+    let key = random_key()?;
+    let id = &key.expose_secret()[..16];
+    let conn = Connection::open(path)?;
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS vault_snapshot_stamp (id BLOB NOT NULL);
+         DELETE FROM vault_snapshot_stamp;",
+    )?;
+    conn.execute(
+        "INSERT INTO vault_snapshot_stamp (id) VALUES (?1)",
+        params![id],
+    )?;
+    close_conn(conn)
+}
+
+fn read_snapshot_stamp(path: &Path) -> Result<Option<[u8; 16]>, VaultError> {
+    let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let present: bool = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vault_snapshot_stamp'",
+            [],
+            |_| Ok(true),
+        )
+        .optional()?
+        .unwrap_or(false);
+    if !present {
+        return Ok(None);
+    }
+    let bytes: Option<Vec<u8>> = conn
+        .query_row("SELECT id FROM vault_snapshot_stamp LIMIT 1", [], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    match bytes {
+        Some(bytes) if bytes.len() == 16 => {
+            let mut id = [0u8; 16];
+            id.copy_from_slice(&bytes);
+            Ok(Some(id))
+        }
+        _ => Ok(None),
+    }
 }
 
 fn backup_paths(vault: &Path) -> Result<Vec<PathBuf>, VaultError> {
@@ -1176,24 +1242,6 @@ fn is_backup_name(vault_name: &str, file_name: &str) -> bool {
         return !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit());
     }
     file_name.strip_prefix(&daily).is_some_and(is_ymd)
-}
-
-fn file_identity(meta: &std::fs::Metadata) -> u64 {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        meta.ino()
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        meta.file_index().unwrap_or(0)
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = meta;
-        0
-    }
 }
 
 #[cfg(test)]
@@ -1250,12 +1298,25 @@ fn close_conn(conn: Connection) -> Result<(), VaultError> {
 
 fn sync_path(path: &Path) -> Result<(), VaultError> {
     File::open(path)?.sync_all()?;
+    sync_containing_dir(path)
+}
+
+/// Flush the directory entry that names `path`.
+///
+/// Unix can open the parent directory and `sync_all` it. Windows cannot open
+/// a directory that way; the file's own `sync_all` is the durable step, and a
+/// crash can still lose the directory entry until the OS writes metadata.
+pub(crate) fn sync_containing_dir(path: &Path) -> Result<(), VaultError> {
     #[cfg(unix)]
     if let Some(parent) = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
     {
         File::open(parent)?.sync_all()?;
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
     }
     Ok(())
 }

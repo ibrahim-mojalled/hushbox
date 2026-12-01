@@ -1,2 +1,3 @@
-/src-tauri/target
 /target
+vault-app/node_modules
+vault-app/dist

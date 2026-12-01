@@ -8,16 +8,20 @@ use std::time::Duration;
 /// Where a secret copy can be kept out of clipboard history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HistoryExclusion {
-    /// Linux clipboard managers that honor `x-kde-passwordManagerHint`.
+    /// The platform accepted a history-exclusion flag.
+    ///
+    /// Linux sets `x-kde-passwordManagerHint`. Windows sets
+    /// `ExcludeClipboardContentFromMonitorProcessing`, which covers clipboard
+    /// history and cloud clipboard upload.
     Applied,
-    /// arboard 3.7 has no Windows history-exclusion flag. Vault still clears
-    /// the clipboard on lock and exit when it still holds our value.
+    /// This platform's clipboard API has no history-exclusion flag. Vault still
+    /// clears the clipboard on lock and exit when it still holds our value.
     Unsupported,
 }
 
 /// Whether [`SecretClipboard::set_secret`] can exclude clipboard history.
 pub fn history_exclusion() -> HistoryExclusion {
-    if cfg!(target_os = "linux") {
+    if cfg!(any(target_os = "linux", target_os = "windows")) {
         HistoryExclusion::Applied
     } else {
         HistoryExclusion::Unsupported
@@ -122,7 +126,18 @@ impl SecretClipboard for SystemClipboard {
                 .text(text.to_string())
                 .map_err(|_| PlatformError)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        {
+            use arboard::SetExtWindows;
+            // One flag covers history and cloud upload. Combining it with the
+            // narrower flags is what arboard tells callers not to do.
+            self.inner
+                .set()
+                .exclude_from_monitoring()
+                .text(text.to_string())
+                .map_err(|_| PlatformError)
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
         {
             self.inner
                 .set_text(text.to_string())

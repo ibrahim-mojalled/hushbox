@@ -26,6 +26,7 @@ pub const COMMANDS: &[(&str, bool)] = &[
     ("read_entry", true),
     ("reveal_field", true),
     ("copy_field", true),
+    ("copy_text", true),
     ("save_entry", true),
     ("delete_entry", true),
     ("import_attachment", true),
@@ -110,6 +111,9 @@ pub fn create_vault(
     params: &KdfParams,
 ) -> Result<String, CommandError> {
     let path = locations.pick_export()?;
+    if path.exists() {
+        return Err(CommandError::Rejected);
+    }
     let key = if use_key_file {
         let key_path = locations.pick_key_file()?;
         let generated = generate_key_file().map_err(|_| CommandError::Unavailable)?;
@@ -161,6 +165,11 @@ pub fn copy_field(
     field: &SecretField,
 ) -> Result<(), CommandError> {
     session.copy_field(id, field)
+}
+
+/// Copy text the page already has. The clipboard write stays in Rust.
+pub fn copy_text(session: &mut Session, text: &str) -> Result<(), CommandError> {
+    session.copy_text(text)
 }
 
 /// Save an entry.
@@ -307,6 +316,18 @@ pub struct LockSettings {
     pub lock_on_minimize: bool,
 }
 
+/// Read the key file from a dialog when the vault requires one.
+///
+/// # Errors
+///
+/// Returns [`CommandError::Rejected`] when the file is larger than 1 MiB.
+pub fn load_key_file(
+    locations: &mut dyn Locations,
+    needed: bool,
+) -> Result<Option<Vec<u8>>, CommandError> {
+    read_key_file(locations, needed)
+}
+
 fn read_key_file(
     locations: &mut dyn Locations,
     needed: bool,
@@ -353,6 +374,7 @@ fn call_locked(name: &str, session: &mut Session) -> Result<(), CommandError> {
         "read_entry" => read_entry(session, "ab").map(|_| ()),
         "reveal_field" => reveal_field(session, "ab", &SecretField::Password).map(|_| ()),
         "copy_field" => copy_field(session, "ab", &SecretField::Password),
+        "copy_text" => copy_text(session, "secret"),
         "save_entry" => save_entry(session, empty_entry()).map(|_| ()),
         "delete_entry" => delete_entry(session, "ab"),
         "import_attachment" => import_attachment(session, &mut dialogs, "ab").map(|_| ()),
@@ -498,8 +520,43 @@ mod tests {
     }
 
     #[test]
+    fn create_vault_refuses_to_overwrite_an_existing_file() {
+        let Some(params) = params() else {
+            return;
+        };
+        let dir = Dir::new();
+        let path = dir.join("vault.db");
+        let mut dialogs = FixedDialog {
+            vault: path.clone(),
+            key: dir.join("key.bin"),
+            export: path.clone(),
+        };
+        let mut session = Session::new(Box::new(MemoryClipboard::default()));
+        create_vault(
+            &mut session,
+            &mut dialogs,
+            b"correct-password",
+            false,
+            &params,
+        )
+        .expect("create");
+        session.lock_vault().expect("lock");
+        let error = create_vault(
+            &mut session,
+            &mut dialogs,
+            b"another-password",
+            false,
+            &params,
+        )
+        .expect_err("overwrite");
+        assert_eq!(error, CommandError::Rejected);
+        unlock(&mut session, &mut dialogs, b"correct-password", false, None)
+            .expect("original vault still opens");
+    }
+
+    #[test]
     fn every_locked_command_returns_the_same_error() {
-        let shell = include_str!("desktop.rs");
+        let shell = include_str!("../../vault-app/src-tauri/src/main.rs");
         let mut session = Session::new(Box::new(MemoryClipboard::default()));
         assert!(!session.is_unlocked());
         for (name, needs_unlock) in COMMANDS {
@@ -669,7 +726,7 @@ mod tests {
         assert!(generated.value.contains('-'));
         assert_eq!(
             history_exclusion(),
-            if cfg!(target_os = "linux") {
+            if cfg!(any(target_os = "linux", target_os = "windows")) {
                 HistoryExclusion::Applied
             } else {
                 HistoryExclusion::Unsupported
@@ -686,18 +743,20 @@ mod tests {
         let _ = crate::platform::content_protection_supported();
         let _ = crate::platform::disable_core_dumps_and_ptrace();
         let _ = crate::platform::SystemClipboard::open();
-        let capability = include_str!("../capabilities/main.json");
-        assert!(capability.contains("dialog:allow-open"));
-        assert!(capability.contains("dialog:allow-save"));
-        assert!(capability.contains("clipboard-manager:allow-write-text"));
+        let capability = include_str!("../../vault-app/src-tauri/capabilities/main.json");
+        assert!(!capability.contains("dialog:"));
+        assert!(!capability.contains("clipboard-manager:"));
         assert!(!capability.contains("fs:"));
         assert!(!capability.contains("shell:"));
         assert!(!capability.contains("http:"));
         assert!(!capability.contains("opener:"));
-        assert!(!capability.contains("clipboard-manager:allow-read-text"));
-        let config = include_str!("../tauri.conf.json");
+        let config = include_str!("../../vault-app/src-tauri/tauri.conf.json");
         assert!(config.contains("default-src 'self'"));
         assert!(config.contains("com.hushbox.vault"));
+        let app_manifest = include_str!("../../vault-app/src-tauri/Cargo.toml");
+        assert!(app_manifest
+            .lines()
+            .all(|line| { line.trim_start().starts_with('#') || !line.contains("devtools") }));
     }
 
     fn tamper_header(path: &Path) {

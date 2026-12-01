@@ -7,15 +7,15 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::commands::{self, Locations};
-use crate::crypto::KdfParams;
-use crate::model::{AttachmentRef, Entry, EntrySummary, EntryView, SecretField};
-use crate::platform::{self, SystemClipboard};
-use crate::session::{CommandError, Generated, Session};
-use crate::totp::TotpCode;
+use vault::commands::{self, Locations};
+use vault::crypto::KdfParams;
+use vault::model::{AttachmentRef, Entry, EntrySummary, EntryView, SecretField};
+use vault::platform::{self, SystemClipboard};
+use vault::session::{CommandError, Generated, Session};
+use vault::totp::TotpCode;
 
 struct AppState {
     session: Mutex<Session>,
@@ -99,10 +99,14 @@ fn create_vault(
     )
 }
 
-/// Lock the open vault.
+/// Lock the open vault and tell the page to drop everything it is showing.
 #[tauri::command]
-fn lock_vault(state: tauri::State<AppState>) -> Result<(), CommandError> {
-    commands::lock_vault(&mut session(&state)?)
+fn lock_vault(state: tauri::State<AppState>, app: tauri::AppHandle) -> Result<(), CommandError> {
+    let result = commands::lock_vault(&mut session(&state)?);
+    if result.is_ok() {
+        let _ = app.emit("vault-locked", ());
+    }
+    result
 }
 
 /// List entries without secrets.
@@ -144,6 +148,12 @@ fn copy_field(
     field: SecretField,
 ) -> Result<(), CommandError> {
     commands::copy_field(&mut session(&state)?, &id, &field)
+}
+
+/// Copy text the page already holds. The page does not touch the clipboard.
+#[tauri::command]
+fn copy_text(state: tauri::State<AppState>, text: String) -> Result<(), CommandError> {
+    commands::copy_text(&mut session(&state)?, &text)
 }
 
 /// Save an entry.
@@ -203,7 +213,7 @@ fn generate_password(
 #[tauri::command]
 fn generate_passphrase(
     state: tauri::State<AppState>,
-    options: crate::generator::PassphraseOptions,
+    options: vault::generator::PassphraseOptions,
 ) -> Result<Generated, CommandError> {
     commands::generate_passphrase(&mut session(&state)?, &options)
 }
@@ -222,13 +232,18 @@ fn entry_totp(
 #[tauri::command]
 fn change_password(
     state: tauri::State<AppState>,
+    app: tauri::AppHandle,
     current: String,
+    key_file: bool,
     new_password: String,
 ) -> Result<(), CommandError> {
+    session(&state)?.ensure_unlocked()?;
+    let mut dialogs = AppDialogs { app };
+    let key = commands::load_key_file(&mut dialogs, key_file)?;
     commands::change_password(
         &mut session(&state)?,
         current.as_bytes(),
-        None,
+        key.as_deref(),
         new_password.as_bytes(),
     )
 }
@@ -237,13 +252,18 @@ fn change_password(
 #[tauri::command]
 fn rotate_password(
     state: tauri::State<AppState>,
+    app: tauri::AppHandle,
     current: String,
+    key_file: bool,
     new_password: String,
 ) -> Result<String, CommandError> {
+    session(&state)?.ensure_unlocked()?;
+    let mut dialogs = AppDialogs { app };
+    let key = commands::load_key_file(&mut dialogs, key_file)?;
     commands::rotate_password(
         &mut session(&state)?,
         current.as_bytes(),
-        None,
+        key.as_deref(),
         new_password.as_bytes(),
     )
 }
@@ -256,8 +276,16 @@ fn regenerate_recovery(state: tauri::State<AppState>) -> Result<String, CommandE
 
 /// Rotate the data key and replace the recovery key.
 #[tauri::command]
-fn rotate_recovery(state: tauri::State<AppState>, current: String) -> Result<String, CommandError> {
-    commands::rotate_recovery(&mut session(&state)?, current.as_bytes(), None)
+fn rotate_recovery(
+    state: tauri::State<AppState>,
+    app: tauri::AppHandle,
+    current: String,
+    key_file: bool,
+) -> Result<String, CommandError> {
+    session(&state)?.ensure_unlocked()?;
+    let mut dialogs = AppDialogs { app };
+    let key = commands::load_key_file(&mut dialogs, key_file)?;
+    commands::rotate_recovery(&mut session(&state)?, current.as_bytes(), key.as_deref())
 }
 
 /// Delete snapshots from before the last rotation.
@@ -303,14 +331,13 @@ fn set_lock_policy(
 }
 
 /// Build the window, refuse remote navigation, and start the lock monitors.
-pub fn run() {
+fn main() {
     let clipboard = SystemClipboard::open()
-        .map(|clipboard| Box::new(clipboard) as Box<dyn crate::platform::SecretClipboard>)
-        .unwrap_or_else(|_| Box::new(crate::platform::MemoryClipboard::default()));
+        .map(|clipboard| Box::new(clipboard) as Box<dyn vault::platform::SecretClipboard>)
+        .unwrap_or_else(|_| Box::new(vault::platform::MemoryClipboard::default()));
     let _ = platform::disable_core_dumps_and_ptrace();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(AppState {
             session: Mutex::new(Session::new(clipboard)),
         })
@@ -329,10 +356,17 @@ pub fn run() {
             }
             let handle = app.handle().clone();
             platform::spawn_os_lock_watcher(move || {
-                if let Some(state) = handle.try_state::<AppState>() {
-                    if let Ok(mut session) = state.session.lock() {
-                        session.note_os_lock();
-                    }
+                let Some(state) = handle.try_state::<AppState>() else {
+                    return;
+                };
+                let Ok(mut session) = state.session.lock() else {
+                    return;
+                };
+                let was_open = session.is_unlocked();
+                session.note_os_lock();
+                drop(session);
+                if was_open {
+                    let _ = handle.emit("vault-locked", ());
                 }
             });
             let handle = app.handle().clone();
@@ -343,16 +377,24 @@ pub fn run() {
                     let Some(state) = handle.try_state::<AppState>() else {
                         break;
                     };
-                    let Ok(mut session) = state.session.lock() else {
-                        continue;
+                    let locked = {
+                        let Ok(mut session) = state.session.lock() else {
+                            continue;
+                        };
+                        let was_open = session.is_unlocked();
+                        let _ = session
+                            .poll_at(std::time::Instant::now(), std::time::SystemTime::now());
+                        let minimized = handle
+                            .get_webview_window("main")
+                            .and_then(|window| window.is_minimized().ok())
+                            .unwrap_or(false);
+                        if minimized {
+                            session.note_minimized();
+                        }
+                        was_open && !session.is_unlocked()
                     };
-                    let _ = session.poll_at(std::time::Instant::now(), std::time::SystemTime::now());
-                    let minimized = handle
-                        .get_webview_window("main")
-                        .and_then(|window| window.is_minimized().ok())
-                        .unwrap_or(false);
-                    if minimized {
-                        session.note_minimized();
+                    if locked {
+                        let _ = handle.emit("vault-locked", ());
                     }
                 })
                 .map_err(|error| anyhow_missing(error))?;
@@ -367,6 +409,7 @@ pub fn run() {
             read_entry,
             reveal_field,
             copy_field,
+            copy_text,
             save_entry,
             delete_entry,
             import_attachment,
