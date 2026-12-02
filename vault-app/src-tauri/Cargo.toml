@@ -5,7 +5,11 @@ edition = "2021"
 rust-version = "1.92"
 publish = false
 description = "Vault desktop shell"
-default-run = "vault-app"
+default-run = "vault"
+
+[[bin]]
+name = "vault"
+path = "src/main.rs"
 
 # Tauri versions verified on 2026-12-01. The devtools feature is not enabled.
 [dependencies]

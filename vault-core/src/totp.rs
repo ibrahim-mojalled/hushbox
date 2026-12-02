@@ -35,12 +35,22 @@ pub struct TotpParams {
 }
 
 /// A code and how many seconds it has left in its step.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize)]
 pub struct TotpCode {
     /// Zero-padded decimal code.
     pub code: String,
     /// Seconds until the next step, from 1 through the period.
     pub seconds_remaining: u64,
+}
+
+impl std::fmt::Debug for TotpCode {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("TotpCode")
+            .field("code", &"<redacted>")
+            .field("seconds_remaining", &self.seconds_remaining)
+            .finish()
+    }
 }
 
 /// Why a secret or otpauth URL was rejected.
@@ -342,6 +352,9 @@ mod tests {
         let code = totp_code(&parsed, 1_700_000_000).expect("code");
         assert_eq!(code.code.len(), 8);
         assert_eq!(code.seconds_remaining, 45 - (1_700_000_000 % 45));
+        let printed = format!("{code:?}");
+        assert!(!printed.contains(&code.code));
+        assert!(printed.contains("<redacted>"));
         assert_eq!(
             totp_from_otpauth("https://example.com").err(),
             Some(TotpParseError::Otpauth)

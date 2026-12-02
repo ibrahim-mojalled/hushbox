@@ -20,7 +20,7 @@ pub enum EntryKind {
 }
 
 /// TOTP parameters stored inside an entry. The secret stays in the ciphertext.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TotpRecord {
     /// Base32 secret.
     pub secret: String,
@@ -36,8 +36,22 @@ pub struct TotpRecord {
     pub account: String,
 }
 
+impl std::fmt::Debug for TotpRecord {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("TotpRecord")
+            .field("secret", &"<redacted>")
+            .field("algorithm", &self.algorithm)
+            .field("digits", &self.digits)
+            .field("period", &self.period)
+            .field("issuer", &self.issuer)
+            .field("account", &self.account)
+            .finish()
+    }
+}
+
 /// One extra labelled value.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CustomField {
     /// Field label.
     pub label: String,
@@ -45,6 +59,17 @@ pub struct CustomField {
     pub value: String,
     /// Whether the value is revealed only on request.
     pub hidden: bool,
+}
+
+impl std::fmt::Debug for CustomField {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CustomField")
+            .field("label", &self.label)
+            .field("value", &"<redacted>")
+            .field("hidden", &self.hidden)
+            .finish()
+    }
 }
 
 /// An attachment reference. The bytes live in the blob table.
@@ -61,7 +86,7 @@ pub struct AttachmentRef {
 }
 
 /// The encrypted JSON document for one entry.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Entry {
     /// 32 hex characters, assigned by the vault when empty.
@@ -109,6 +134,30 @@ pub struct Entry {
     pub updated_at: i64,
 }
 
+impl std::fmt::Debug for Entry {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Entry")
+            .field("id", &self.id)
+            .field("kind", &self.kind)
+            .field("name", &self.name)
+            .field("username", &self.username)
+            .field("password", &"<redacted>")
+            .field("websites", &self.websites)
+            .field("app", &self.app)
+            .field("totp", &self.totp)
+            .field("recovery_codes", &"<redacted>")
+            .field("notes", &"<redacted>")
+            .field("custom_fields", &self.custom_fields)
+            .field("attachments", &self.attachments)
+            .field("tags", &self.tags)
+            .field("favorite", &self.favorite)
+            .field("created_at", &self.created_at)
+            .field("updated_at", &self.updated_at)
+            .finish()
+    }
+}
+
 /// A list row. Serializing it cannot include a secret field.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct EntrySummary {
@@ -133,7 +182,7 @@ pub struct EntrySummary {
 }
 
 /// One custom field as the open entry shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 pub struct CustomFieldView {
     /// Field label.
     pub label: String,
@@ -142,6 +191,17 @@ pub struct CustomFieldView {
     /// Present only when the field is not hidden.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+}
+
+impl std::fmt::Debug for CustomFieldView {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CustomFieldView")
+            .field("label", &self.label)
+            .field("hidden", &self.hidden)
+            .field("value", &self.value.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
 }
 
 /// The open entry, with secrets removed.
@@ -383,6 +443,13 @@ mod tests {
             assert!(!text.contains("hidden-pin-value"));
             assert!(!text.contains("code-one"));
         }
+        let debug = format!("{entry:?}");
+        assert!(!debug.contains("super-secret-password"));
+        assert!(!debug.contains("private-note-text"));
+        assert!(!debug.contains("JBSWY3DPEHPK3PXP"));
+        assert!(!debug.contains("hidden-pin-value"));
+        assert!(!debug.contains("code-one"));
+        assert!(debug.contains("<redacted>"));
         assert_eq!(
             entry.reveal(&SecretField::Password).expect("password"),
             "super-secret-password"

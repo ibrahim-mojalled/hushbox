@@ -75,12 +75,22 @@ impl Default for LockPolicy {
 }
 
 /// A generated password or passphrase the UI is allowed to show, plus its entropy.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Clone, PartialEq, serde::Serialize)]
 pub struct Generated {
     /// The generated text.
     pub value: String,
     /// Estimated entropy, in bits.
     pub entropy_bits: f64,
+}
+
+impl std::fmt::Debug for Generated {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Generated")
+            .field("value", &"<redacted>")
+            .field("entropy_bits", &self.entropy_bits)
+            .finish()
+    }
 }
 
 /// An unlocked vault, or a locked session when `vault` is absent.
@@ -850,5 +860,22 @@ pub fn map_open_error(error: VaultError) -> CommandError {
         VaultError::Crypto(_) | VaultError::Corrupt | VaultError::Database(_) => {
             CommandError::UnlockFailed
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Generated;
+
+    #[test]
+    fn debug_hides_the_generated_secret() {
+        let generated = Generated {
+            value: "correct-horse-battery".to_string(),
+            entropy_bits: 77.0,
+        };
+        let printed = format!("{generated:?}");
+        assert!(!printed.contains("correct-horse-battery"));
+        assert!(printed.contains("<redacted>"));
+        assert!(printed.contains("77"));
     }
 }

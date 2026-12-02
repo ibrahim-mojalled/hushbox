@@ -73,11 +73,21 @@ pub trait SecretClipboard: Send {
 }
 
 /// In-memory clipboard used by tests and by the library when no display is open.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct MemoryClipboard {
     text: Option<String>,
     /// Set when a secret was stored through [`SecretClipboard::set_secret`].
     pub excluded_from_history: bool,
+}
+
+impl std::fmt::Debug for MemoryClipboard {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("MemoryClipboard")
+            .field("text", &self.text.as_ref().map(|_| "<redacted>"))
+            .field("excluded_from_history", &self.excluded_from_history)
+            .finish()
+    }
 }
 
 impl SecretClipboard for MemoryClipboard {
@@ -256,5 +266,20 @@ pub fn navigation_allowed(url: &str) -> bool {
             host == "tauri.localhost" || host.starts_with("tauri.localhost/")
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MemoryClipboard, SecretClipboard};
+
+    #[test]
+    fn debug_hides_clipboard_text() {
+        let mut clipboard = MemoryClipboard::default();
+        clipboard.set_secret("clipboard-secret-value").expect("set");
+        let printed = format!("{clipboard:?}");
+        assert!(!printed.contains("clipboard-secret-value"));
+        assert!(printed.contains("<redacted>"));
+        assert!(clipboard.excluded_from_history);
     }
 }

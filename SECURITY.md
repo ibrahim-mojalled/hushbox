@@ -53,25 +53,32 @@ None of this is an undo log inside the app. Restoring a backup means replacing t
 - `tauri-plugin-dialog` links `tauri-plugin-fs` so the Rust dialog can return a path. The shell does not register the filesystem plugin, and the capability does not grant it, so the page cannot call filesystem commands.
 - `vault-app`'s deny policy checks `x86_64-unknown-linux-gnu` and `x86_64-pc-windows-msvc` only. On those targets `cargo tree -i reqwest -p vault-app` and `cargo tree -i hyper -p vault-app` are empty, so reqwest, hyper, ureq, curl, and attohttpc stay banned. Tauri pulls reqwest only for Android and iOS, which this app does not build. `cargo tree -i tauri-plugin-fs -p vault-app` shows it is reached only through `tauri-plugin-dialog`. Licenses added for that Tauri graph, and not for `vault-core`, are MPL-2.0 (cssparser and dirs, via tauri-utils and wry) and Apache-2.0 WITH LLVM-exception (target-lexicon, via Tauri's cfg-expr).
 
+## Installers
+
+The `.deb`, AppImage, NSIS, and MSI packages are not signed. Nothing in the operating system check proves that the installer you received is the one this source built. A person who can replace the installer can replace the program, and the vault file's encryption does not detect that. Windows SmartScreen and a normal Ubuntu install will warn. Build from this source, or compare the installer against a hash you got from a channel you already trust. There is no update server and no updater artifact.
+
+## Release build
+
+The workspace release profile turns overflow checks on, strips symbols, and sets `panic = "abort"`. Debug assertions are off, so the cheap Argon2 parameters used by tests are rejected. Abort skips destructors: a panic does not run `zeroize` on the way out, and the process ends instead of unwinding. Panic text in this repository is a fixed label. It does not include a password, a key, a recovery key, or entry plaintext.
+
+## Unsafe code
+
+`vault-core` denies `unsafe_code`. The one exception is `vault-core/src/platform.rs`, which allows it for a single Linux call:
+
+`libc::prctl(PR_SET_DUMPABLE, 0, 0, 0, 0)`
+
+No pointers are passed. The call turns off core dumps and refuses `ptrace` from another user. Root can still attach. Other platforms do not make this call. The desktop shell has no `unsafe` block.
+
+## Logging and Debug
+
+There is no `println`, `eprintln`, `dbg`, `log`, `tracing`, or `console` call in the vault code. The Tauri log plugin is not a dependency.
+
+`Debug` on `Entry`, `TotpRecord`, `CustomField`, `CustomFieldView`, `Generated`, `TotpCode`, and `MemoryClipboard` prints `<redacted>` for password, notes, recovery codes, TOTP secrets, generated text, the current code, custom-field values, and clipboard text. `Session` does not implement `Debug`. Key material is a `secrecy` box. `Display` for `CryptoError`, `VaultError`, and `CommandError` names the failure class and does not include a path or a secret. `Debug` of `VaultError::Io` can still show a filesystem path, because it wraps `std::io::Error`.
+
 ## Building the shell
 
-Ubuntu packages: `pkg-config`, `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `patchelf`, `libssl-dev`, `libdbus-1-dev`, and a C toolchain. Windows needs the Visual Studio C++ build tools and the WebView2 runtime, which current Windows 11 already has. Both need Rust 1.92 or newer and Node.js 22 or newer.
+Build and package steps are in `README.md`. Ubuntu packages for the shell are `pkg-config`, `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `patchelf`, `libdbus-1-dev`, and a C toolchain. `libssl-dev` is not one of them. `cargo tree -i openssl-sys -p vault-app` matches no package on `x86_64-unknown-linux-gnu` or `x86_64-pc-windows-msvc`, and `Cargo.lock` has no openssl crate. WebKit may still use the system's TLS library; Vault does not link `openssl-sys`.
 
-From the repository root:
+The release binary is `target/release/vault` (`vault.exe` on Windows). Devtools are not enabled.
 
-```bash
-npm ci --prefix vault-app
-cargo test -p vault-core
-cargo run -p vault-app
-```
-
-A release build, with devtools still disabled:
-
-```bash
-npm run build --prefix vault-app
-cargo build -p vault-app --release
-```
-
-The Linux binary is `target/release/vault-app`. The Windows binary is `target\release\vault-app.exe`.
-
-Manual checks after it starts: the machine is offline and the process opens no listening socket; a release build has no devtools window; locking the vault clears the clipboard when it still holds the value Vault copied. `ss` or Resource Monitor should show no listen port owned by `vault-app`.
+Manual checks after it starts: the machine is offline and the process opens no listening socket; a release build has no devtools window; locking the vault clears the clipboard when it still holds the value Vault copied. `ss` or Resource Monitor should show no listen port owned by `vault`.

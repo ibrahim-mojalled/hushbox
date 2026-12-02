@@ -10,7 +10,7 @@ use std::time::Duration;
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 
-use vault::commands::{self, Locations};
+use vault::commands::{self, Locations, VAULT_EXTENSION};
 use vault::crypto::KdfParams;
 use vault::model::{AttachmentRef, Entry, EntrySummary, EntryView, SecretField};
 use vault::platform::{self, SystemClipboard};
@@ -27,7 +27,7 @@ struct AppDialogs {
 
 impl Locations for AppDialogs {
     fn pick_vault(&mut self) -> Result<PathBuf, CommandError> {
-        pick_open(&self.app)
+        pick_vault_open(&self.app)
     }
     fn pick_key_file(&mut self) -> Result<PathBuf, CommandError> {
         pick_open(&self.app)
@@ -37,6 +37,9 @@ impl Locations for AppDialogs {
     }
     fn pick_export(&mut self) -> Result<PathBuf, CommandError> {
         pick_save(&self.app)
+    }
+    fn pick_vault_save(&mut self) -> Result<PathBuf, CommandError> {
+        save_vault_file(&self.app)
     }
 }
 
@@ -49,9 +52,30 @@ fn pick_open(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
         .map_err(|_| CommandError::Unavailable)
 }
 
+fn pick_vault_open(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
+    app.dialog()
+        .file()
+        .add_filter("Vault", &[VAULT_EXTENSION])
+        .blocking_pick_file()
+        .ok_or(CommandError::Rejected)?
+        .into_path()
+        .map_err(|_| CommandError::Unavailable)
+}
+
 fn pick_save(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
     app.dialog()
         .file()
+        .blocking_save_file()
+        .ok_or(CommandError::Rejected)?
+        .into_path()
+        .map_err(|_| CommandError::Unavailable)
+}
+
+fn save_vault_file(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
+    app.dialog()
+        .file()
+        .add_filter("Vault", &[VAULT_EXTENSION])
+        .set_file_name(format!("Vault.{VAULT_EXTENSION}"))
         .blocking_save_file()
         .ok_or(CommandError::Rejected)?
         .into_path()

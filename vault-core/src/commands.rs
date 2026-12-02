@@ -45,6 +45,9 @@ pub const COMMANDS: &[(&str, bool)] = &[
     ("set_lock_policy", true),
 ];
 
+/// Vault files use this extension, without the leading dot.
+pub const VAULT_EXTENSION: &str = "vault";
+
 /// File dialogs. The webview does not pass paths in.
 pub trait Locations {
     /// Choose an existing vault file.
@@ -53,8 +56,15 @@ pub trait Locations {
     fn pick_key_file(&mut self) -> Result<PathBuf, CommandError>;
     /// Choose a file to attach.
     fn pick_import(&mut self) -> Result<PathBuf, CommandError>;
-    /// Choose where to write an export.
+    /// Choose where to write an attachment export.
     fn pick_export(&mut self) -> Result<PathBuf, CommandError>;
+    /// Choose where to write a vault file.
+    ///
+    /// The default asks for an export path. The shell overrides this so the
+    /// dialog offers the [`.vault`](VAULT_EXTENSION) extension.
+    fn pick_vault_save(&mut self) -> Result<PathBuf, CommandError> {
+        self.pick_export()
+    }
 }
 
 /// A dialog that fails. Locked commands must return before using it.
@@ -110,7 +120,7 @@ pub fn create_vault(
     use_key_file: bool,
     params: &KdfParams,
 ) -> Result<String, CommandError> {
-    let path = locations.pick_export()?;
+    let path = locations.pick_vault_save()?;
     if path.exists() {
         return Err(CommandError::Rejected);
     }
@@ -285,7 +295,7 @@ pub fn export_vault(
     params: &KdfParams,
 ) -> Result<String, CommandError> {
     session.ensure_unlocked()?;
-    let path = locations.pick_export()?;
+    let path = locations.pick_vault_save()?;
     session.export_vault(&path, password, params)
 }
 
@@ -752,7 +762,17 @@ mod tests {
         assert!(!capability.contains("opener:"));
         let config = include_str!("../../vault-app/src-tauri/tauri.conf.json");
         assert!(config.contains("default-src 'self'"));
+        assert!(config.contains("\"productName\": \"Vault\""));
+        assert!(config.contains("\"mainBinaryName\": \"vault\""));
         assert!(config.contains("com.hushbox.vault"));
+        assert!(config.contains("\"deb\""));
+        assert!(config.contains("\"appimage\""));
+        assert!(config.contains("\"nsis\""));
+        assert!(config.contains("\"msi\""));
+        assert_eq!(VAULT_EXTENSION, "vault");
+        let shell = include_str!("../../vault-app/src-tauri/src/main.rs");
+        assert!(shell.contains(".title(\"Vault\")"));
+        assert!(shell.contains("VAULT_EXTENSION"));
         let app_manifest = include_str!("../../vault-app/src-tauri/Cargo.toml");
         assert!(app_manifest
             .lines()

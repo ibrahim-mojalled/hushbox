@@ -1,3 +1,4 @@
 /target
 vault-app/node_modules
 vault-app/dist
+vault-app/src-tauri/gen
