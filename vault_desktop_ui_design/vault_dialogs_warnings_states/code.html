@@ -1,0 +1,260 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vault — Dialogs, Warnings &amp; States</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#157347',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#0F5132',
+        'warning': '#9A5B00',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#004352',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#0F5C6E',
+        'light-on-primary-container': '#FFFFFF',
+        'light-primary-tint': '#E6F2F5',
+        'light-on-primary-tint': '#004352',
+        'light-secondary': '#4B626A',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#CEE7F0',
+        'light-on-secondary-container': '#1D343B',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F8F9FB',
+        'light-on-background': '#191C1D',
+        'light-surface': '#F8F9FB',
+        'light-surface-dim': '#D8DADC',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F4F5',
+        'light-surface-container': '#ECEEEF',
+        'light-surface-container-high': '#E7E8EA',
+        'light-surface-container-highest': '#E1E3E4',
+        'light-on-surface': '#191C1D',
+        'light-surface-variant': '#DBE4E8',
+        'light-on-surface-variant': '#40484B',
+        'light-outline': '#70787C',
+        'light-outline-variant': '#D3D9DC',
+        'light-inverse-surface': '#2E3132',
+        'light-inverse-on-surface': '#EFF1F2',
+        'dark-primary': '#90D0E5',
+        'dark-on-primary': '#003642',
+        'dark-primary-container': '#0F5C6E',
+        'dark-on-primary-container': '#DBF5FF',
+        'dark-primary-tint': '#132E36',
+        'dark-on-primary-tint': '#90D0E5',
+        'dark-secondary': '#B2CAD3',
+        'dark-on-secondary': '#1D343B',
+        'dark-secondary-container': '#364C54',
+        'dark-on-secondary-container': '#CEE7F0',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111415',
+        'dark-on-background': '#E1E3E4',
+        'dark-surface': '#111415',
+        'dark-surface-dim': '#0B0F10',
+        'dark-surface-bright': '#272A2C',
+        'dark-surface-container-lowest': '#0B0F10',
+        'dark-surface-container-low': '#191C1D',
+        'dark-surface-container': '#1D2021',
+        'dark-surface-container-high': '#272A2C',
+        'dark-surface-container-highest': '#323536',
+        'dark-on-surface': '#E1E3E4',
+        'dark-surface-variant': '#40484B',
+        'dark-on-surface-variant': '#BFC8CC',
+        'dark-outline': '#899296',
+        'dark-outline-variant': '#2F3638',
+        'dark-inverse-surface': '#E1E3E4',
+        'dark-inverse-on-surface': '#191C1D',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '8px',
+        'lg': '10px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'headline': ['"system-ui"', 'sans-serif'],
+        'title': ['"system-ui"', 'sans-serif'],
+        'body': ['"system-ui"', 'sans-serif'],
+        'label': ['"system-ui"', 'sans-serif'],
+        'mono': ['"ui-monospace"', 'monospace'],
+      },
+      fontSize: {
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'title-lg': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '150ms',
+        'surface-exit': '100ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+</head>
+<body class="bg-light-background text-light-on-background font-body antialiased p-gutter-lg">
+
+  <div class="grid grid-cols-2 gap-gutter-lg">
+
+    <!-- 1. No Search Results -->
+    <section class="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-sm">
+      <h2 data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">No search results</h2>
+      <div class="rounded border border-light-outline-variant bg-light-surface p-gutter-md flex flex-col items-center text-center gap-gutter-sm">
+        <svg class="w-5 h-5 text-light-on-surface-variant" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <div>
+          <div data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">No matching entries</div>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Nothing matched &#34;stripe-prod&#34;.</p>
+        </div>
+        <button type="button" class="px-gutter-sm py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-label text-label-md">Clear search</button>
+      </div>
+    </section>
+
+    <!-- 2. Corrupted Entry Row Indicator -->
+    <section class="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-sm">
+      <h2 data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Corrupted entry row indicator</h2>
+      <div class="flex items-center gap-gutter-sm p-gutter-sm rounded border border-light-error bg-light-error-container">
+        <div class="w-8 h-8 rounded bg-light-surface-container-lowest border border-light-error flex items-center justify-center text-light-error shrink-0">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+            <line x1="12" y1="9" x2="12" y2="13"></line>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+        </div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center justify-between gap-gutter-xs">
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-error-container truncate">Legacy SSH Key</span>
+            <span class="px-gutter-xs py-0.5 rounded-full bg-light-error text-light-on-error font-label text-label-sm shrink-0">Corrupted</span>
+          </div>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-error-container truncate">Cannot decrypt entry · Restore from backup</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Auto-lock Countdown Warning -->
+    <section class="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-sm">
+      <h2 data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Auto-lock countdown warning</h2>
+      <div class="rounded border border-warning bg-warning-container px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm">
+          <svg class="w-4 h-4 text-on-warning-container shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <polyline points="12 6 12 12 16 14"></polyline>
+          </svg>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-warning-container tabular-nums">Vault locks in 30 s due to inactivity.</span>
+        </div>
+        <button type="button" class="px-gutter-sm py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-label text-label-md shrink-0">Stay unlocked</button>
+      </div>
+    </section>
+
+    <!-- 4. Toasts (Success & Error) -->
+    <section class="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-sm">
+      <h2 data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Success &amp; Error toasts</h2>
+      <div class="flex flex-col gap-gutter-xs">
+        <div role="status" class="inline-flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm rounded-lg bg-light-inverse-surface text-light-inverse-on-surface">
+          <span class="flex items-center gap-gutter-sm">
+            <svg class="w-4 h-4 text-success-container shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm">Entry saved.</span>
+          </span>
+        </div>
+        <div role="alert" class="inline-flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm rounded-lg bg-light-error text-light-on-error">
+          <span class="flex items-center gap-gutter-sm">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="12" y1="8" x2="12" y2="12"></line>
+              <line x1="12" y1="16" x2="12.01" y2="16"></line>
+            </svg>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm">Attachment exceeds the 10 MB limit.</span>
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Delete Confirmation Dialog -->
+    <section class="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-md">
+      <div>
+        <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface">Delete &#34;GitHub&#34;?</h2>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant mt-1">
+          This permanently removes the entry, its 2FA secret, and its attachments from your vault.
+        </p>
+      </div>
+      <div class="flex items-center justify-end gap-gutter-sm">
+        <button type="button" class="px-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant font-label text-label-lg">Cancel</button>
+        <button type="button" class="px-gutter-md py-gutter-sm rounded bg-light-error text-light-on-error font-label text-label-lg">Delete entry</button>
+      </div>
+    </section>
+
+    <!-- 6. Attachment Export Warning -->
+    <section class="rounded-lg border border-warning bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-md">
+      <div class="flex items-start gap-gutter-sm">
+        <svg class="w-5 h-5 text-warning shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+          <line x1="12" y1="9" x2="12" y2="13"></line>
+          <line x1="12" y1="17" x2="12.01" y2="17"></line>
+        </svg>
+        <div>
+          <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface">Export unencrypted file?</h2>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant mt-1">
+            This saves an unencrypted copy to disk (<span class="font-mono text-mono-sm">github-recovery-codes.txt</span>).
+          </p>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-gutter-sm">
+        <button type="button" class="px-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant font-label text-label-lg">Cancel</button>
+        <button type="button" class="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg">Export copy</button>
+      </div>
+    </section>
+
+  </div>
+
+
+</body></html>

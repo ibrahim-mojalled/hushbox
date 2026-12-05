@@ -1,0 +1,844 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vault — Personal Offline Vault</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#157347',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#0F5132',
+        'warning': '#9A5B00',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#004352',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#0F5C6E',
+        'light-on-primary-container': '#FFFFFF',
+        'light-primary-tint': '#E6F2F5',
+        'light-on-primary-tint': '#004352',
+        'light-secondary': '#4B626A',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#CEE7F0',
+        'light-on-secondary-container': '#1D343B',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F8F9FB',
+        'light-on-background': '#191C1D',
+        'light-surface': '#F8F9FB',
+        'light-surface-dim': '#D8DADC',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F4F5',
+        'light-surface-container': '#ECEEEF',
+        'light-surface-container-high': '#E7E8EA',
+        'light-surface-container-highest': '#E1E3E4',
+        'light-on-surface': '#191C1D',
+        'light-surface-variant': '#DBE4E8',
+        'light-on-surface-variant': '#40484B',
+        'light-outline': '#70787C',
+        'light-outline-variant': '#D3D9DC',
+        'light-inverse-surface': '#2E3132',
+        'light-inverse-on-surface': '#EFF1F2',
+        'dark-primary': '#90D0E5',
+        'dark-on-primary': '#003642',
+        'dark-primary-container': '#0F5C6E',
+        'dark-on-primary-container': '#DBF5FF',
+        'dark-primary-tint': '#132E36',
+        'dark-on-primary-tint': '#90D0E5',
+        'dark-secondary': '#B2CAD3',
+        'dark-on-secondary': '#1D343B',
+        'dark-secondary-container': '#364C54',
+        'dark-on-secondary-container': '#CEE7F0',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111415',
+        'dark-on-background': '#E1E3E4',
+        'dark-surface': '#111415',
+        'dark-surface-dim': '#0B0F10',
+        'dark-surface-bright': '#272A2C',
+        'dark-surface-container-lowest': '#0B0F10',
+        'dark-surface-container-low': '#191C1D',
+        'dark-surface-container': '#1D2021',
+        'dark-surface-container-high': '#272A2C',
+        'dark-surface-container-highest': '#323536',
+        'dark-on-surface': '#E1E3E4',
+        'dark-surface-variant': '#40484B',
+        'dark-on-surface-variant': '#BFC8CC',
+        'dark-outline': '#899296',
+        'dark-outline-variant': '#2F3638',
+        'dark-inverse-surface': '#E1E3E4',
+        'dark-inverse-on-surface': '#191C1D',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '8px',
+        'lg': '10px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'headline': ['"system-ui"', 'sans-serif'],
+        'title': ['"system-ui"', 'sans-serif'],
+        'body': ['"system-ui"', 'sans-serif'],
+        'label': ['"system-ui"', 'sans-serif'],
+        'mono': ['"ui-monospace"', 'monospace'],
+      },
+      fontSize: {
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'title-lg': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '150ms',
+        'surface-exit': '100ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+</head>
+<body class="bg-light-background text-light-on-background font-body antialiased selection:bg-light-primary-tint selection:text-light-on-primary-tint">
+
+  <!-- Main 3-Column Desktop Application Shell (No OS-specific window chrome) -->
+  <div class="min-h-[1024px] w-full flex bg-light-background text-light-on-background" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- COLUMN 1: Left Sidebar (224px) -->
+    <aside class="w-56 shrink-0 min-h-[1024px] bg-light-surface-container-low border-r border-light-outline-variant flex flex-col justify-between p-gutter-md" aria-label="Vault navigation" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col gap-gutter-lg">
+        <!-- Brand / App Header -->
+        <div class="flex items-center gap-gutter-sm px-gutter-sm pt-gutter-xs">
+          <div class="w-7 h-7 rounded bg-light-primary flex items-center justify-center text-light-on-primary shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+          </div>
+          <span data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface tracking-tight">Vault</span>
+        </div>
+
+        <!-- Primary Categories -->
+        <nav aria-label="Categories" class="flex flex-col gap-gutter-xs">
+          <button type="button" aria-current="page" class="w-full flex items-center justify-between px-gutter-sm py-gutter-sm rounded bg-light-primary-tint text-light-on-primary-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+                <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+              </svg>
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">All items</span>
+            </span>
+            <!-- COMPONENT: badge-numeric -->
+            <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" role="status" aria-hidden="true" class="inline-flex items-center justify-center px-gutter-sm py-0.5 rounded-full bg-light-surface-container-lowest text-light-on-primary-tint tabular-nums">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm">18</span>
+            </span>
+          </button>
+
+          <button type="button" class="w-full flex items-center justify-between px-gutter-sm py-gutter-sm rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+              </svg>
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Favorites</span>
+            </span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant tabular-nums">4</span>
+          </button>
+
+          <button type="button" class="w-full flex items-center justify-between px-gutter-sm py-gutter-sm rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
+              </svg>
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Logins</span>
+            </span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant tabular-nums">12</span>
+          </button>
+
+          <button type="button" class="w-full flex items-center justify-between px-gutter-sm py-gutter-sm rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <line x1="16" y1="13" x2="8" y2="13"></line>
+                <line x1="16" y1="17" x2="8" y2="17"></line>
+              </svg>
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Notes</span>
+            </span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant tabular-nums">4</span>
+          </button>
+
+          <button type="button" class="w-full flex items-center justify-between px-gutter-sm py-gutter-sm rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+              </svg>
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Files</span>
+            </span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant tabular-nums">2</span>
+          </button>
+        </nav>
+
+        <!-- Tags Section -->
+        <div class="flex flex-col gap-gutter-xs pt-gutter-sm border-t border-light-outline-variant">
+          <h2 data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant px-gutter-sm pb-gutter-xs">Tags</h2>
+          <button type="button" class="w-full flex items-center justify-between px-gutter-sm py-1.5 rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <svg class="w-3.5 h-3.5 text-light-on-surface-variant shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+                <line x1="7" y1="7" x2="7.01" y2="7"></line>
+              </svg>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm">work</span>
+            </span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant tabular-nums">6</span>
+          </button>
+
+          <button type="button" class="w-full flex items-center justify-between px-gutter-sm py-1.5 rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <svg class="w-3.5 h-3.5 text-light-on-surface-variant shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+                <line x1="7" y1="7" x2="7.01" y2="7"></line>
+              </svg>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm">infra</span>
+            </span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant tabular-nums">5</span>
+          </button>
+
+          <button type="button" class="w-full flex items-center justify-between px-gutter-sm py-1.5 rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <svg class="w-3.5 h-3.5 text-light-on-surface-variant shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+                <line x1="7" y1="7" x2="7.01" y2="7"></line>
+              </svg>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm">finance</span>
+            </span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant tabular-nums">4</span>
+          </button>
+
+          <button type="button" class="w-full flex items-center justify-between px-gutter-sm py-1.5 rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <svg class="w-3.5 h-3.5 text-light-on-surface-variant shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+                <line x1="7" y1="7" x2="7.01" y2="7"></line>
+              </svg>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm">personal</span>
+            </span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant tabular-nums">3</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Bottom Utility Footer: Unlocked indicator, Settings, Lock -->
+      <div class="flex flex-col gap-gutter-sm pt-gutter-md border-t border-light-outline-variant">
+        <div class="flex items-center justify-between px-gutter-sm">
+          <!-- COMPONENT: badge-success -->
+          <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container">
+            <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Unlocked</span>
+          </span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Offline</span>
+        </div>
+
+        <div class="flex flex-col gap-gutter-xs">
+          <button type="button" class="w-full flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Settings</span>
+          </button>
+
+          <button type="button" class="w-full flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+            <svg class="w-4 h-4 shrink-0 text-light-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Lock vault</span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- COLUMN 2: Middle Entry List (320px) -->
+    <section class="w-80 shrink-0 min-h-[1024px] bg-light-surface border-r border-light-outline-variant flex flex-col" aria-label="Vault entries" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <!-- Search & New Header -->
+      <div class="p-gutter-md border-b border-light-outline-variant flex items-center gap-gutter-sm bg-light-surface">
+        <!-- COMPONENT: searchbar-standard -->
+        <form data-component-id="searchbar-standard" data-component-type="searchbar" data-component-variant="standard" role="search" class="relative flex items-center flex-1 min-w-0" onsubmit="return false;">
+          <svg class="w-4 h-4 text-light-on-surface-variant absolute left-2.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input id="vault-search" type="search" aria-label="Search name, username, website, app, tags, notes" placeholder="Search name, username, website, app, tags, notes" class="w-full pl-8 pr-gutter-sm py-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface placeholder:text-light-on-surface-variant font-body text-body-sm focus:outline-none focus:ring-2 focus:ring-light-primary focus:border-light-primary transition-colors duration-state-change ease-state-change">
+        </form>
+
+        <!-- COMPONENT: button-with-icon -->
+        <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-3 py-gutter-sm rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 focus-visible:ring-offset-light-surface transition-colors duration-state-change ease-state-change shrink-0">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">New</span>
+        </button>
+      </div>
+
+      <!-- Entry List (Never show passwords) -->
+      <div class="flex-1 overflow-y-auto p-gutter-sm flex flex-col gap-gutter-xs" role="listbox" aria-label="Entries">
+
+        <!-- Entry 1 (Selected) -->
+        <button type="button" role="option" aria-selected="true" class="w-full text-left flex items-center gap-gutter-sm p-gutter-sm rounded bg-light-primary-tint border border-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+          <div class="w-8 h-8 rounded bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-center text-light-primary shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
+            </svg>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-gutter-xs">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface truncate">GitHub</span>
+              <svg class="w-3.5 h-3.5 text-warning shrink-0" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Favorite">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+              </svg>
+            </div>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">elena.vance@proton.me · github.com</p>
+          </div>
+        </button>
+
+        <!-- Entry 2 -->
+        <button type="button" role="option" aria-selected="false" class="w-full text-left flex items-center gap-gutter-sm p-gutter-sm rounded border border-transparent hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+          <div class="w-8 h-8 rounded bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-center text-light-on-surface-variant shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
+            </svg>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-gutter-xs">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface truncate">Fastmail</span>
+              <svg class="w-3.5 h-3.5 text-warning shrink-0" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Favorite">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+              </svg>
+            </div>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">elena@vance.io · app.fastmail.com</p>
+          </div>
+        </button>
+
+        <!-- Entry 3 -->
+        <button type="button" role="option" aria-selected="false" class="w-full text-left flex items-center gap-gutter-sm p-gutter-sm rounded border border-transparent hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+          <div class="w-8 h-8 rounded bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-center text-light-on-surface-variant shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
+            </svg>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-gutter-xs">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface truncate">Hetzner Cloud</span>
+            </div>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">ops@vance.io · console.hetzner.cloud</p>
+          </div>
+        </button>
+
+        <!-- Entry 4 (Note) -->
+        <button type="button" role="option" aria-selected="false" class="w-full text-left flex items-center gap-gutter-sm p-gutter-sm rounded border border-transparent hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+          <div class="w-8 h-8 rounded bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-center text-light-on-surface-variant shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+            </svg>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-gutter-xs">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface truncate">LUKS Disk Encryption Passphrase</span>
+              <svg class="w-3.5 h-3.5 text-warning shrink-0" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Favorite">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+              </svg>
+            </div>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">Ubuntu ThinkPad X1 · Secure note</p>
+          </div>
+        </button>
+
+        <!-- Entry 5 -->
+        <button type="button" role="option" aria-selected="false" class="w-full text-left flex items-center gap-gutter-sm p-gutter-sm rounded border border-transparent hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+          <div class="w-8 h-8 rounded bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-center text-light-on-surface-variant shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
+            </svg>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-gutter-xs">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface truncate">Wise Business</span>
+            </div>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">finance@vance.io · wise.com</p>
+          </div>
+        </button>
+
+        <!-- Entry 6 (File) -->
+        <button type="button" role="option" aria-selected="false" class="w-full text-left flex items-center gap-gutter-sm p-gutter-sm rounded border border-transparent hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+          <div class="w-8 h-8 rounded bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-center text-light-on-surface-variant shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+            </svg>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-gutter-xs">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface truncate">WireGuard Home VPN</span>
+            </div>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">wg0.conf · 2.1 KB</p>
+          </div>
+        </button>
+
+        <!-- Entry 7 -->
+        <button type="button" role="option" aria-selected="false" class="w-full text-left flex items-center gap-gutter-sm p-gutter-sm rounded border border-transparent hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+          <div class="w-8 h-8 rounded bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-center text-light-on-surface-variant shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
+            </svg>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-gutter-xs">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface truncate">Linear</span>
+            </div>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">elena.vance@proton.me · linear.app</p>
+          </div>
+        </button>
+
+      </div>
+    </section>
+
+    <!-- COLUMN 3: Right Entry Detail Pane -->
+    <main class="flex-1 min-w-0 min-h-[1024px] bg-light-surface-container-lowest flex flex-col" aria-label="Entry details" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <!-- Detail Header -->
+      <header class="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex items-center justify-between gap-gutter-md bg-light-surface-container-lowest">
+        <div class="flex items-center gap-gutter-md min-w-0">
+          <div class="w-10 h-10 rounded-lg bg-light-primary-tint border border-light-outline-variant flex items-center justify-center text-light-primary shrink-0">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-gutter-sm">
+              <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface truncate">GitHub</h1>
+              <button type="button" aria-label="Remove from favorites" aria-pressed="true" class="p-1 rounded text-warning hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+                </svg>
+              </button>
+            </div>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Login · Last used today</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-gutter-sm shrink-0">
+          <!-- COMPONENT: button-secondary -->
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 focus-visible:ring-offset-light-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Edit</span>
+          </button>
+
+          <!-- COMPONENT: button-destructive -->
+          <button data-component-id="button-destructive" data-component-type="button" data-component-variant="destructive" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest text-light-error border border-light-outline-variant hover:bg-light-error-container hover:text-light-on-error-container hover:border-light-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error focus-visible:ring-offset-2 focus-visible:ring-offset-light-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Delete</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Detail Body (Spacious, clean sections; empty fields hidden in view mode) -->
+      <div class="flex-1 overflow-y-auto px-gutter-lg py-gutter-lg">
+        <div class="max-w-2xl flex flex-col gap-gutter-lg">
+
+          <!-- Primary Credentials Card -->
+          <section aria-label="Credentials" class="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest divide-y divide-light-outline-variant">
+
+            <!-- Username -->
+            <div class="px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-md">
+              <div class="min-w-0 flex-1">
+                <div data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant mb-0.5">Username</div>
+                <div data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface select-all truncate">elena.vance@proton.me</div>
+              </div>
+              <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Copy username" onclick="triggerCopyToast(&#39;Username copied. Clipboard clears in 30 s.&#39;)" class="inline-flex items-center justify-center w-8 h-8 rounded bg-transparent text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+              </button>
+            </div>
+
+            <!-- Password (Masked by default, monospace, strength bar, 15s auto-remask) -->
+            <div class="px-gutter-md py-gutter-sm flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-md">
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-gutter-sm mb-0.5">
+                    <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Password</span>
+                    <span id="pw-timer-badge" class="hidden items-center px-gutter-xs py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm tabular-nums">Hides in 15 s</span>
+                  </div>
+                  <div id="pw-value" data-design-text-token="mono-md" class="font-mono text-mono-md text-light-on-surface tracking-wider truncate">••••••••••••••••••••</div>
+                </div>
+                <div class="flex items-center gap-gutter-xs shrink-0">
+                  <button id="pw-reveal-btn" type="button" aria-label="Reveal password" onclick="toggleSecret(&#39;pw-value&#39;, &#39;pw-reveal-btn&#39;, &#39;pw-timer-badge&#39;, &#39;k9$mP2#xQ8vL!wR4nZ7@&#39;)" class="inline-flex items-center justify-center w-8 h-8 rounded bg-transparent text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                      <circle cx="12" cy="12" r="3"></circle>
+                    </svg>
+                  </button>
+                  <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Copy password" onclick="triggerCopyToast(&#39;Copied. Clipboard clears in 30 s.&#39;)" class="inline-flex items-center justify-center w-8 h-8 rounded bg-transparent text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+              <!-- Password Strength Bar -->
+              <div class="flex items-center gap-gutter-sm">
+                <div class="flex-1 h-1.5 rounded-full bg-light-surface-container overflow-hidden flex gap-0.5" aria-hidden="true">
+                  <div class="h-full w-1/4 bg-success rounded-l-full"></div>
+                  <div class="h-full w-1/4 bg-success"></div>
+                  <div class="h-full w-1/4 bg-success"></div>
+                  <div class="h-full w-1/4 bg-success rounded-r-full"></div>
+                </div>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-success shrink-0">Strong (20 chars)</span>
+              </div>
+            </div>
+
+            <!-- 2FA Code (Live 6-digit grouped, circular countdown ring) -->
+            <div class="px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-md">
+              <div class="min-w-0 flex-1">
+                <div data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant mb-0.5">2FA code (TOTP)</div>
+                <div id="totp-code" data-design-text-token="mono-lg" class="font-mono text-mono-lg text-light-primary tabular-nums">482 917</div>
+              </div>
+              <div class="flex items-center gap-gutter-sm shrink-0">
+                <!-- Circular Countdown Ring -->
+                <div class="flex items-center gap-gutter-xs" title="Time remaining">
+                  <svg class="w-6 h-6 -rotate-90" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" class="text-light-surface-container-high"></circle>
+                    <circle id="totp-ring" cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="56.55" stroke-dashoffset="20.7" stroke-linecap="round" class="text-light-primary transition-all duration-state-change"></circle>
+                  </svg>
+                  <span id="totp-seconds" data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant tabular-nums w-6 text-right">19 s</span>
+                </div>
+                <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Copy 2FA code" onclick="triggerCopyToast(&#39;Copied. Clipboard clears in 30 s.&#39;)" class="inline-flex items-center justify-center w-8 h-8 rounded bg-transparent text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Websites & App Card -->
+          <section aria-label="Websites and application" class="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest divide-y divide-light-outline-variant">
+            <div class="px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-md">
+              <div class="min-w-0 flex-1">
+                <div data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant mb-0.5">Website</div>
+                <div data-design-text-token="body-md" class="font-body text-body-md text-light-primary truncate">https://github.com</div>
+              </div>
+              <div class="flex items-center gap-gutter-xs shrink-0">
+                <button type="button" aria-label="Open website https://github.com" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-1 rounded bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+                  <span data-design-text-token="label-md" class="font-label text-label-md">Open</span>
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                    <polyline points="15 3 21 3 21 9"></polyline>
+                    <line x1="10" y1="14" x2="21" y2="3"></line>
+                  </svg>
+                </button>
+                <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Copy website URL" onclick="triggerCopyToast(&#39;Copied. Clipboard clears in 30 s.&#39;)" class="inline-flex items-center justify-center w-8 h-8 rounded bg-transparent text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-md">
+              <div class="min-w-0 flex-1">
+                <div data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant mb-0.5">App</div>
+                <div data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface truncate">GitHub Desktop</div>
+              </div>
+              <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Copy app name" onclick="triggerCopyToast(&#39;Copied. Clipboard clears in 30 s.&#39;)" class="inline-flex items-center justify-center w-8 h-8 rounded bg-transparent text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+              </button>
+            </div>
+          </section>
+
+          <!-- Notes -->
+          <section aria-label="Notes" class="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm flex items-start justify-between gap-gutter-md">
+            <div class="min-w-0 flex-1">
+              <div data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant mb-1">Notes</div>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface text-pretty max-w-prose">
+                Primary engineering account. Hardware key YubiKey 5C NFC is also registered as a passkey backup.
+              </p>
+            </div>
+            <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Copy notes" onclick="triggerCopyToast(&#39;Copied. Clipboard clears in 30 s.&#39;)" class="inline-flex items-center justify-center w-8 h-8 rounded bg-transparent text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change shrink-0">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+            </button>
+          </section>
+
+          <!-- Custom Fields & Recovery Codes -->
+          <section aria-label="Custom fields and recovery codes" class="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest divide-y divide-light-outline-variant">
+            <!-- Custom Field (Visible) -->
+            <div class="px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-md">
+              <div class="min-w-0 flex-1">
+                <div data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant mb-0.5">Org SSH Key Fingerprint</div>
+                <div data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface truncate">SHA256:9xK3mP8vR2nQ7wZ4yB6tH1jD</div>
+              </div>
+              <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Copy Org SSH Key Fingerprint" onclick="triggerCopyToast(&#39;Copied. Clipboard clears in 30 s.&#39;)" class="inline-flex items-center justify-center w-8 h-8 rounded bg-transparent text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+              </button>
+            </div>
+
+            <!-- Custom Field (Hidden secret) -->
+            <div class="px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-md">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-gutter-sm mb-0.5">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Personal Access Token (Deploy)</span>
+                  <span id="pat-timer-badge" class="hidden items-center px-gutter-xs py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm tabular-nums">Hides in 15 s</span>
+                </div>
+                <div id="pat-value" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface tracking-wider truncate">••••••••••••••••••••••••••••••••••••</div>
+              </div>
+              <div class="flex items-center gap-gutter-xs shrink-0">
+                <button id="pat-reveal-btn" type="button" aria-label="Reveal Personal Access Token" onclick="toggleSecret(&#39;pat-value&#39;, &#39;pat-reveal-btn&#39;, &#39;pat-timer-badge&#39;, &#39;ghp_84fK2mP9xQ3vL7wR1nZ6tB5c&#39;)" class="inline-flex items-center justify-center w-8 h-8 rounded bg-transparent text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                </button>
+                <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Copy Personal Access Token" onclick="triggerCopyToast(&#39;Copied. Clipboard clears in 30 s.&#39;)" class="inline-flex items-center justify-center w-8 h-8 rounded bg-transparent text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Recovery Codes (Masked by default) -->
+            <div class="px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-md">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-gutter-sm mb-0.5">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Recovery codes</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-outline">8 of 10 remaining</span>
+                  <span id="rec-timer-badge" class="hidden items-center px-gutter-xs py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm tabular-nums">Hides in 15 s</span>
+                </div>
+                <div id="rec-value" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface tracking-wider truncate">•••••-•••••  •••••-•••••  •••••-•••••</div>
+              </div>
+              <div class="flex items-center gap-gutter-xs shrink-0">
+                <button id="rec-reveal-btn" type="button" aria-label="Reveal recovery codes" onclick="toggleSecret(&#39;rec-value&#39;, &#39;rec-reveal-btn&#39;, &#39;rec-timer-badge&#39;, &#39;48291-73920  19482-50391  88412-09341&#39;)" class="inline-flex items-center justify-center w-8 h-8 rounded bg-transparent text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                </button>
+                <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Copy recovery codes" onclick="triggerCopyToast(&#39;Copied. Clipboard clears in 30 s.&#39;)" class="inline-flex items-center justify-center w-8 h-8 rounded bg-transparent text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Attachments -->
+          <section aria-label="Attachments" class="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm flex flex-col gap-gutter-sm">
+            <div data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Attachments</div>
+            <div class="flex items-center justify-between gap-gutter-md py-1">
+              <div class="flex items-center gap-gutter-sm min-w-0">
+                <svg class="w-4 h-4 text-light-on-surface-variant shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+                </svg>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface truncate">github-recovery-codes.txt</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-outline tabular-nums shrink-0">1.4 KB</span>
+              </div>
+              <div class="flex items-center gap-gutter-xs shrink-0">
+                <button type="button" class="px-gutter-sm py-1 rounded bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change">
+                  <span data-design-text-token="label-md" class="font-label text-label-md">Export</span>
+                </button>
+                <button type="button" class="px-gutter-sm py-1 rounded bg-light-surface-container-lowest text-light-error border border-light-outline-variant hover:bg-light-error-container hover:text-light-on-error-container hover:border-light-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error transition-colors duration-state-change ease-state-change">
+                  <span data-design-text-token="label-md" class="font-label text-label-md">Delete</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Tags & Metadata Footer -->
+          <footer class="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-xs">
+            <div class="flex items-center gap-gutter-xs">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant mr-gutter-xs">Tags:</span>
+              <!-- COMPONENT: badge-tag -->
+              <span data-component-id="badge-tag" data-component-type="badge" data-component-variant="status" class="inline-flex items-center px-gutter-sm py-0.5 rounded-full bg-light-primary-tint text-light-on-primary-tint border border-light-outline-variant">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm">work</span>
+              </span>
+              <span data-component-id="badge-tag" data-component-type="badge" data-component-variant="status" class="inline-flex items-center px-gutter-sm py-0.5 rounded-full bg-light-primary-tint text-light-on-primary-tint border border-light-outline-variant">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm">infra</span>
+              </span>
+            </div>
+
+            <div data-design-text-token="label-sm" class="font-label text-label-sm text-light-outline tabular-nums">
+              Created Mar 14, 2024 · Modified Nov 28, 2026
+            </div>
+          </footer>
+
+        </div>
+      </div>
+    </main>
+
+  </div>
+
+  <!-- Security Toast: Clipboard auto-clear confirmation (bottom-right) -->
+  <div id="copy-toast-container" class="fixed bottom-gutter-lg right-gutter-lg z-50">
+    <!-- COMPONENT: toast-success -->
+    <div id="copy-toast" role="status" aria-live="polite" data-component-id="toast-success" data-component-type="toast" data-component-variant="success" class="inline-flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-lg bg-light-inverse-surface text-light-inverse-on-surface border border-light-outline shadow-sm">
+      <svg class="w-4 h-4 text-success-container shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="20 6 9 17 4 12"></polyline>
+      </svg>
+      <span id="copy-toast-text" data-design-text-token="body-sm" class="font-body text-body-sm tabular-nums">Copied. Clipboard clears in 30 s.</span>
+      <button type="button" aria-label="Dismiss feedback" onclick="document.getElementById(&#39;copy-toast-container&#39;).classList.add(&#39;hidden&#39;)" class="ml-gutter-xs p-1 rounded text-light-inverse-on-surface opacity-80 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // Live 30s TOTP countdown ring
+    (function () {
+      var remaining = 19;
+      var total = 30;
+      var circumference = 2 * Math.PI * 9;
+      var ring = document.getElementById('totp-ring');
+      var label = document.getElementById('totp-seconds');
+      var codeEl = document.getElementById('totp-code');
+      var codes = ['482 917', '731 045', '195 628', '840 312'];
+      var idx = 0;
+
+      setInterval(function () {
+        remaining = remaining > 1 ? remaining - 1 : total;
+        if (remaining === total) {
+          idx = (idx + 1) % codes.length;
+          if (codeEl) codeEl.textContent = codes[idx];
+        }
+        if (label) label.textContent = remaining + ' s';
+        if (ring) {
+          var offset = circumference * (1 - remaining / total);
+          ring.style.strokeDashoffset = offset.toFixed(2);
+        }
+      }, 1000);
+    })();
+
+    // Secret reveal with 15s auto-remask timer
+    var secretTimers = {};
+    var maskedDefaults = {
+      'pw-value': '••••••••••••••••••••',
+      'pat-value': '••••••••••••••••••••••••••••••••••••',
+      'rec-value': '•••••-•••••  •••••-•••••  •••••-•••••'
+    };
+
+    function toggleSecret(valueId, btnId, badgeId, plaintext) {
+      var valueEl = document.getElementById(valueId);
+      var badgeEl = document.getElementById(badgeId);
+      if (!valueEl || !badgeEl) return;
+
+      if (secretTimers[valueId]) {
+        clearInterval(secretTimers[valueId]);
+        delete secretTimers[valueId];
+        valueEl.textContent = maskedDefaults[valueId];
+        badgeEl.classList.add('hidden');
+        badgeEl.classList.remove('inline-flex');
+        return;
+      }
+
+      var seconds = 15;
+      valueEl.textContent = plaintext;
+      badgeEl.textContent = 'Hides in ' + seconds + ' s';
+      badgeEl.classList.remove('hidden');
+      badgeEl.classList.add('inline-flex');
+
+      secretTimers[valueId] = setInterval(function () {
+        seconds -= 1;
+        if (seconds <= 0) {
+          clearInterval(secretTimers[valueId]);
+          delete secretTimers[valueId];
+          valueEl.textContent = maskedDefaults[valueId];
+          badgeEl.classList.add('hidden');
+          badgeEl.classList.remove('inline-flex');
+        } else {
+          badgeEl.textContent = 'Hides in ' + seconds + ' s';
+        }
+      }, 1000);
+    }
+
+    // Copy toast with 30s clipboard clear countdown
+    var toastTimer = null;
+    function triggerCopyToast(msg) {
+      var container = document.getElementById('copy-toast-container');
+      var textEl = document.getElementById('copy-toast-text');
+      if (!container || !textEl) return;
+
+      container.classList.remove('hidden');
+      var sec = 30;
+      textEl.textContent = 'Copied. Clipboard clears in ' + sec + ' s.';
+      if (toastTimer) clearInterval(toastTimer);
+      toastTimer = setInterval(function () {
+        sec -= 1;
+        if (sec <= 0) {
+          clearInterval(toastTimer);
+          toastTimer = null;
+          container.classList.add('hidden');
+        } else {
+          textEl.textContent = 'Copied. Clipboard clears in ' + sec + ' s.';
+        }
+      }, 1000);
+    }
+  </script>
+
+
+</body></html>

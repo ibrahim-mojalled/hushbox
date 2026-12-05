@@ -1,0 +1,309 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vault — Password Generator</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#157347',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#0F5132',
+        'warning': '#9A5B00',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#004352',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#0F5C6E',
+        'light-on-primary-container': '#FFFFFF',
+        'light-primary-tint': '#E6F2F5',
+        'light-on-primary-tint': '#004352',
+        'light-secondary': '#4B626A',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#CEE7F0',
+        'light-on-secondary-container': '#1D343B',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F8F9FB',
+        'light-on-background': '#191C1D',
+        'light-surface': '#F8F9FB',
+        'light-surface-dim': '#D8DADC',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F4F5',
+        'light-surface-container': '#ECEEEF',
+        'light-surface-container-high': '#E7E8EA',
+        'light-surface-container-highest': '#E1E3E4',
+        'light-on-surface': '#191C1D',
+        'light-surface-variant': '#DBE4E8',
+        'light-on-surface-variant': '#40484B',
+        'light-outline': '#70787C',
+        'light-outline-variant': '#D3D9DC',
+        'light-inverse-surface': '#2E3132',
+        'light-inverse-on-surface': '#EFF1F2',
+        'dark-primary': '#90D0E5',
+        'dark-on-primary': '#003642',
+        'dark-primary-container': '#0F5C6E',
+        'dark-on-primary-container': '#DBF5FF',
+        'dark-primary-tint': '#132E36',
+        'dark-on-primary-tint': '#90D0E5',
+        'dark-secondary': '#B2CAD3',
+        'dark-on-secondary': '#1D343B',
+        'dark-secondary-container': '#364C54',
+        'dark-on-secondary-container': '#CEE7F0',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111415',
+        'dark-on-background': '#E1E3E4',
+        'dark-surface': '#111415',
+        'dark-surface-dim': '#0B0F10',
+        'dark-surface-bright': '#272A2C',
+        'dark-surface-container-lowest': '#0B0F10',
+        'dark-surface-container-low': '#191C1D',
+        'dark-surface-container': '#1D2021',
+        'dark-surface-container-high': '#272A2C',
+        'dark-surface-container-highest': '#323536',
+        'dark-on-surface': '#E1E3E4',
+        'dark-surface-variant': '#40484B',
+        'dark-on-surface-variant': '#BFC8CC',
+        'dark-outline': '#899296',
+        'dark-outline-variant': '#2F3638',
+        'dark-inverse-surface': '#E1E3E4',
+        'dark-inverse-on-surface': '#191C1D',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '8px',
+        'lg': '10px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'headline': ['"system-ui"', 'sans-serif'],
+        'title': ['"system-ui"', 'sans-serif'],
+        'body': ['"system-ui"', 'sans-serif'],
+        'label': ['"system-ui"', 'sans-serif'],
+        'mono': ['"ui-monospace"', 'monospace'],
+      },
+      fontSize: {
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'title-lg': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '150ms',
+        'surface-exit': '100ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+</head>
+<body class="bg-light-surface-container-lowest text-light-on-surface font-body antialiased">
+
+  <!-- Standalone Password Generator Popover/Panel -->
+  <div class="w-full rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-md shadow-sm">
+
+    <!-- Mode Tabs: Password / Passphrase -->
+    <div class="grid grid-cols-2 p-1 rounded-lg bg-light-surface-container-low border border-light-outline-variant" role="tablist" aria-label="Generator mode">
+      <button id="tab-password" type="button" role="tab" aria-selected="true" onclick="switchMode(&#39;password&#39;)" class="py-1.5 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant font-label text-label-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">Password</button>
+      <button id="tab-passphrase" type="button" role="tab" aria-selected="false" onclick="switchMode(&#39;passphrase&#39;)" class="py-1.5 rounded text-light-on-surface-variant hover:text-light-on-surface font-label text-label-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">Passphrase</button>
+    </div>
+
+    <!-- Generated Output Box (Monospace + Copy & Regenerate) -->
+    <div class="rounded-lg border border-light-outline-variant bg-light-surface-container-low p-gutter-sm flex flex-col gap-gutter-sm">
+      <div class="flex items-center justify-between gap-gutter-sm">
+        <div id="gen-output" data-design-text-token="mono-md" class="font-mono text-mono-md text-light-on-surface break-all select-all flex-1">
+          k9$mP2#xQ8vL!wR4nZ7@
+        </div>
+        <div class="flex items-center gap-gutter-xs shrink-0">
+          <button type="button" aria-label="Regenerate password" onclick="regenerate()" class="inline-flex items-center justify-center w-8 h-8 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+            </svg>
+          </button>
+          <button type="button" aria-label="Copy generated password" class="inline-flex items-center justify-center w-8 h-8 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Strength & Entropy in Bits -->
+      <div class="flex items-center justify-between gap-gutter-sm">
+        <div class="flex-1 h-1.5 rounded-full bg-light-surface-container-high overflow-hidden flex gap-0.5" aria-hidden="true">
+          <div class="h-full w-1/4 bg-success rounded-l-full"></div>
+          <div class="h-full w-1/4 bg-success"></div>
+          <div class="h-full w-1/4 bg-success"></div>
+          <div class="h-full w-1/4 bg-success rounded-r-full"></div>
+        </div>
+        <span id="entropy-label" data-design-text-token="label-sm" class="font-label text-label-sm text-success tabular-nums shrink-0">Strong · 128 bits</span>
+      </div>
+    </div>
+
+    <!-- PASSWORD MODE CONTROLS -->
+    <div id="panel-password" role="tabpanel" class="flex flex-col gap-gutter-md">
+      <!-- Length Slider (12 to 128, default 20) -->
+      <div class="flex flex-col gap-gutter-xs">
+        <div class="flex items-center justify-between">
+          <label for="pw-length" data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Length</label>
+          <span id="pw-length-val" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-primary tabular-nums">20</span>
+        </div>
+        <input id="pw-length" type="range" min="12" max="128" value="20" oninput="document.getElementById(&#39;pw-length-val&#39;).textContent=this.value; regenerate();" class="w-full accent-light-primary cursor-pointer">
+        <div class="flex justify-between font-label text-label-sm text-light-on-surface-variant tabular-nums">
+          <span>12</span>
+          <span>128</span>
+        </div>
+      </div>
+
+      <!-- Character Set Toggles -->
+      <div class="flex flex-col gap-gutter-xs">
+        <label class="flex items-center justify-between py-1 cursor-pointer">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Lowercase (a–z)</span>
+          <input type="checkbox" checked class="w-4 h-4 rounded-sm border-light-outline text-light-primary focus:ring-2 focus:ring-light-primary">
+        </label>
+        <label class="flex items-center justify-between py-1 cursor-pointer">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Uppercase (A–Z)</span>
+          <input type="checkbox" checked class="w-4 h-4 rounded-sm border-light-outline text-light-primary focus:ring-2 focus:ring-light-primary">
+        </label>
+        <label class="flex items-center justify-between py-1 cursor-pointer">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Digits (0–9)</span>
+          <input type="checkbox" checked class="w-4 h-4 rounded-sm border-light-outline text-light-primary focus:ring-2 focus:ring-light-primary">
+        </label>
+        <label class="flex items-center justify-between py-1 cursor-pointer">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Symbols (!@#$%^&amp;*)</span>
+          <input type="checkbox" checked class="w-4 h-4 rounded-sm border-light-outline text-light-primary focus:ring-2 focus:ring-light-primary">
+        </label>
+        <label class="flex items-center justify-between py-1 pt-gutter-xs border-t border-light-outline-variant cursor-pointer">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Exclude look-alike characters (0/O, 1/l/I)</span>
+          <input type="checkbox" checked class="w-4 h-4 rounded-sm border-light-outline text-light-primary focus:ring-2 focus:ring-light-primary">
+        </label>
+      </div>
+    </div>
+
+    <!-- PASSPHRASE MODE CONTROLS (hidden by default) -->
+    <div id="panel-passphrase" role="tabpanel" class="hidden flex-col gap-gutter-md">
+      <div class="flex items-center justify-between">
+        <label for="word-count" data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Word count</label>
+        <div class="flex items-center gap-gutter-xs">
+          <button type="button" onclick="stepWords(-1)" aria-label="Decrease word count" class="w-7 h-7 rounded border border-light-outline-variant bg-light-surface-container-low text-light-on-surface font-label text-label-lg">−</button>
+          <span id="word-count" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface w-6 text-center tabular-nums">6</span>
+          <button type="button" onclick="stepWords(1)" aria-label="Increase word count" class="w-7 h-7 rounded border border-light-outline-variant bg-light-surface-container-low text-light-on-surface font-label text-label-lg">+</button>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-gutter-xs">
+        <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Separator</span>
+        <div class="grid grid-cols-4 gap-gutter-xs">
+          <button type="button" onclick="setSep(&#39;-&#39;)" class="py-1.5 rounded border border-light-primary bg-light-primary-tint text-light-on-primary-tint font-mono text-mono-sm">-</button>
+          <button type="button" onclick="setSep(&#39;.&#39;)" class="py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low text-light-on-surface font-mono text-mono-sm">.</button>
+          <button type="button" onclick="setSep(&#39;_&#39;)" class="py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low text-light-on-surface font-mono text-mono-sm">_</button>
+          <button type="button" onclick="setSep(&#39; &#39;)" class="py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low text-light-on-surface font-label text-label-sm">Space</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Primary CTA -->
+    <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="w-full inline-flex items-center justify-center px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 focus-visible:ring-offset-light-surface transition-colors duration-state-change ease-state-change">
+      <span data-design-text-token="label-lg" class="font-label text-label-lg">Use this password</span>
+    </button>
+
+  </div>
+
+  <script>
+    var currentMode = 'password';
+    var sep = '-';
+    var words = 6;
+    var wordPool = ['cedar', 'lantern', 'harbor', 'quartz', 'summit', 'velvet', 'compass', 'timber', 'meadow', 'anchor', 'glacier', 'beacon'];
+
+    function switchMode(mode) {
+      currentMode = mode;
+      var pwPanel = document.getElementById('panel-password');
+      var ppPanel = document.getElementById('panel-passphrase');
+      var pwTab = document.getElementById('tab-password');
+      var ppTab = document.getElementById('tab-passphrase');
+      if (mode === 'password') {
+        pwPanel.classList.remove('hidden'); pwPanel.classList.add('flex');
+        ppPanel.classList.add('hidden'); ppPanel.classList.remove('flex');
+        pwTab.className = 'py-1.5 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant font-label text-label-lg';
+        ppTab.className = 'py-1.5 rounded text-light-on-surface-variant hover:text-light-on-surface font-label text-label-lg';
+      } else {
+        ppPanel.classList.remove('hidden'); ppPanel.classList.add('flex');
+        pwPanel.classList.add('hidden'); pwPanel.classList.remove('flex');
+        ppTab.className = 'py-1.5 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant font-label text-label-lg';
+        pwTab.className = 'py-1.5 rounded text-light-on-surface-variant hover:text-light-on-surface font-label text-label-lg';
+      }
+      regenerate();
+    }
+
+    function stepWords(delta) {
+      words = Math.max(4, Math.min(12, words + delta));
+      document.getElementById('word-count').textContent = words;
+      regenerate();
+    }
+
+    function setSep(s) { sep = s; regenerate(); }
+
+    function regenerate() {
+      var out = document.getElementById('gen-output');
+      var ent = document.getElementById('entropy-label');
+      if (currentMode === 'password') {
+        var len = parseInt(document.getElementById('pw-length').value, 10) || 20;
+        var chars = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%^&*';
+        var res = '';
+        for (var i = 0; i < len; i++) res += chars.charAt(Math.floor(Math.random() * chars.length));
+        out.textContent = res;
+        ent.textContent = 'Strong · ' + Math.round(len * 6.4) + ' bits';
+      } else {
+        var chosen = [];
+        for (var j = 0; j < words; j++) chosen.push(wordPool[Math.floor(Math.random() * wordPool.length)]);
+        out.textContent = chosen.join(sep);
+        ent.textContent = 'Strong · ' + (words * 13) + ' bits';
+      }
+    }
+  </script>
+
+
+</body></html>

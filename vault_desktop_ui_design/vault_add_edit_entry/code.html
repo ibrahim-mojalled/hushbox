@@ -1,0 +1,523 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vault — Add / Edit Entry</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#157347',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#0F5132',
+        'warning': '#9A5B00',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#004352',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#0F5C6E',
+        'light-on-primary-container': '#FFFFFF',
+        'light-primary-tint': '#E6F2F5',
+        'light-on-primary-tint': '#004352',
+        'light-secondary': '#4B626A',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#CEE7F0',
+        'light-on-secondary-container': '#1D343B',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F8F9FB',
+        'light-on-background': '#191C1D',
+        'light-surface': '#F8F9FB',
+        'light-surface-dim': '#D8DADC',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F4F5',
+        'light-surface-container': '#ECEEEF',
+        'light-surface-container-high': '#E7E8EA',
+        'light-surface-container-highest': '#E1E3E4',
+        'light-on-surface': '#191C1D',
+        'light-surface-variant': '#DBE4E8',
+        'light-on-surface-variant': '#40484B',
+        'light-outline': '#70787C',
+        'light-outline-variant': '#D3D9DC',
+        'light-inverse-surface': '#2E3132',
+        'light-inverse-on-surface': '#EFF1F2',
+        'dark-primary': '#90D0E5',
+        'dark-on-primary': '#003642',
+        'dark-primary-container': '#0F5C6E',
+        'dark-on-primary-container': '#DBF5FF',
+        'dark-primary-tint': '#132E36',
+        'dark-on-primary-tint': '#90D0E5',
+        'dark-secondary': '#B2CAD3',
+        'dark-on-secondary': '#1D343B',
+        'dark-secondary-container': '#364C54',
+        'dark-on-secondary-container': '#CEE7F0',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111415',
+        'dark-on-background': '#E1E3E4',
+        'dark-surface': '#111415',
+        'dark-surface-dim': '#0B0F10',
+        'dark-surface-bright': '#272A2C',
+        'dark-surface-container-lowest': '#0B0F10',
+        'dark-surface-container-low': '#191C1D',
+        'dark-surface-container': '#1D2021',
+        'dark-surface-container-high': '#272A2C',
+        'dark-surface-container-highest': '#323536',
+        'dark-on-surface': '#E1E3E4',
+        'dark-surface-variant': '#40484B',
+        'dark-on-surface-variant': '#BFC8CC',
+        'dark-outline': '#899296',
+        'dark-outline-variant': '#2F3638',
+        'dark-inverse-surface': '#E1E3E4',
+        'dark-inverse-on-surface': '#191C1D',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '8px',
+        'lg': '10px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'headline': ['"system-ui"', 'sans-serif'],
+        'title': ['"system-ui"', 'sans-serif'],
+        'body': ['"system-ui"', 'sans-serif'],
+        'label': ['"system-ui"', 'sans-serif'],
+        'mono': ['"ui-monospace"', 'monospace'],
+      },
+      fontSize: {
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'title-lg': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '150ms',
+        'surface-exit': '100ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+</head>
+<body class="bg-light-background text-light-on-background font-body antialiased selection:bg-light-primary-tint selection:text-light-on-primary-tint">
+
+  <!-- Main 3-Column Desktop Application Shell -->
+  <div class="min-h-[1024px] w-full flex bg-light-background text-light-on-background" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- COLUMN 1: Left Sidebar (224px - identical shell) -->
+    <aside class="w-56 shrink-0 min-h-[1024px] bg-light-surface-container-low border-r border-light-outline-variant flex flex-col justify-between p-gutter-md" aria-label="Vault navigation" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col gap-gutter-lg">
+        <div class="flex items-center gap-gutter-sm px-gutter-sm pt-gutter-xs">
+          <div class="w-7 h-7 rounded bg-light-primary flex items-center justify-center text-light-on-primary shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+          </div>
+          <span data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface tracking-tight">Vault</span>
+        </div>
+
+        <nav aria-label="Categories" class="flex flex-col gap-gutter-xs">
+          <button type="button" aria-current="page" class="w-full flex items-center justify-between px-gutter-sm py-gutter-sm rounded bg-light-primary-tint text-light-on-primary-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="flex items-center gap-gutter-sm">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+                <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+              </svg>
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">All items</span>
+            </span>
+            <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" role="status" aria-hidden="true" class="inline-flex items-center justify-center px-gutter-sm py-0.5 rounded-full bg-light-surface-container-lowest text-light-on-primary-tint tabular-nums">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm">18</span>
+            </span>
+          </button>
+
+          <button type="button" class="w-full flex items-center justify-between px-gutter-sm py-gutter-sm rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="flex items-center gap-gutter-sm">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+              </svg>
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Favorites</span>
+            </span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant tabular-nums">4</span>
+          </button>
+
+          <button type="button" class="w-full flex items-center justify-between px-gutter-sm py-gutter-sm rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="flex items-center gap-gutter-sm">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
+              </svg>
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Logins</span>
+            </span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant tabular-nums">12</span>
+          </button>
+
+          <button type="button" class="w-full flex items-center justify-between px-gutter-sm py-gutter-sm rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="flex items-center gap-gutter-sm">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <line x1="16" y1="13" x2="8" y2="13"></line>
+                <line x1="16" y1="17" x2="8" y2="17"></line>
+              </svg>
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Notes</span>
+            </span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant tabular-nums">4</span>
+          </button>
+
+          <button type="button" class="w-full flex items-center justify-between px-gutter-sm py-gutter-sm rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="flex items-center gap-gutter-sm">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+              </svg>
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Files</span>
+            </span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant tabular-nums">2</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="flex flex-col gap-gutter-sm pt-gutter-md border-t border-light-outline-variant">
+        <div class="flex items-center justify-between px-gutter-sm">
+          <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container">
+            <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Unlocked</span>
+          </span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Offline</span>
+        </div>
+
+        <div class="flex flex-col gap-gutter-xs">
+          <button type="button" class="w-full flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Settings</span>
+          </button>
+
+          <button type="button" class="w-full flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <svg class="w-4 h-4 shrink-0 text-light-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Lock vault</span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- COLUMN 2: Middle Entry List (320px - identical shell) -->
+    <section class="w-80 shrink-0 min-h-[1024px] bg-light-surface border-r border-light-outline-variant flex flex-col" aria-label="Vault entries" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="p-gutter-md border-b border-light-outline-variant flex items-center gap-gutter-sm bg-light-surface">
+        <form data-component-id="searchbar-standard" data-component-type="searchbar" data-component-variant="standard" role="search" class="relative flex items-center flex-1 min-w-0" onsubmit="return false;">
+          <svg class="w-4 h-4 text-light-on-surface-variant absolute left-2.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input type="search" aria-label="Search name, username, website, app, tags, notes" placeholder="Search name, username, website, app, tags, notes" class="w-full pl-8 pr-gutter-sm py-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface placeholder:text-light-on-surface-variant font-body text-body-sm focus:outline-none focus:ring-2 focus:ring-light-primary focus:border-light-primary">
+        </form>
+        <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-3 py-gutter-sm rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary shrink-0">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">New</span>
+        </button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-gutter-sm flex flex-col gap-gutter-xs" role="listbox" aria-label="Entries">
+        <button type="button" role="option" aria-selected="true" class="w-full text-left flex items-center gap-gutter-sm p-gutter-sm rounded bg-light-primary-tint border border-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+          <div class="w-8 h-8 rounded bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-center text-light-primary shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
+            </svg>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-gutter-xs">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface truncate">GitHub</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-primary shrink-0">Editing</span>
+            </div>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">elena.vance@proton.me · github.com</p>
+          </div>
+        </button>
+
+        <button type="button" role="option" aria-selected="false" class="w-full text-left flex items-center gap-gutter-sm p-gutter-sm rounded border border-transparent hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+          <div class="w-8 h-8 rounded bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-center text-light-on-surface-variant shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
+            </svg>
+          </div>
+          <div class="flex-1 min-w-0">
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface truncate block">Fastmail</span>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">elena@vance.io · app.fastmail.com</p>
+          </div>
+        </button>
+
+        <button type="button" role="option" aria-selected="false" class="w-full text-left flex items-center gap-gutter-sm p-gutter-sm rounded border border-transparent hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+          <div class="w-8 h-8 rounded bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-center text-light-on-surface-variant shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+            </svg>
+          </div>
+          <div class="flex-1 min-w-0">
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface truncate block">LUKS Disk Encryption Passphrase</span>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">Ubuntu ThinkPad X1 · Secure note</p>
+          </div>
+        </button>
+      </div>
+    </section>
+
+    <!-- COLUMN 3: Right Pane — Add / Edit Entry Form -->
+    <main class="flex-1 min-w-0 min-h-[1024px] bg-light-surface-container-lowest flex flex-col" aria-label="Edit entry form" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+      <!-- Sticky Header with Save & Cancel -->
+      <header class="sticky top-0 z-20 px-gutter-lg py-gutter-md border-b border-light-outline-variant bg-light-surface-container-lowest flex items-center justify-between gap-gutter-md">
+        <div>
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Edit entry</h1>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Only Name is required. Empty fields stay hidden in view mode.</p>
+        </div>
+
+        <div class="flex items-center gap-gutter-sm shrink-0">
+          <!-- COMPONENT: button-secondary -->
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" onclick="document.getElementById(&#39;unsaved-dialog&#39;).classList.remove(&#39;hidden&#39;); document.getElementById(&#39;unsaved-dialog&#39;).classList.add(&#39;flex&#39;);" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 focus-visible:ring-offset-light-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Cancel</span>
+          </button>
+
+          <!-- COMPONENT: button-primary -->
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 focus-visible:ring-offset-light-surface transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Save</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Form Body -->
+      <form class="flex-1 overflow-y-auto px-gutter-lg py-gutter-lg" onsubmit="return false;">
+        <div class="max-w-2xl flex flex-col gap-gutter-lg">
+
+          <!-- Entry Type Selector (Login, Note, File) -->
+          <div class="flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Entry type</span>
+            <div class="inline-flex p-1 rounded-lg bg-light-surface-container-low border border-light-outline-variant w-fit" role="radiogroup" aria-label="Entry type">
+              <button type="button" role="radio" aria-checked="true" class="px-gutter-md py-1.5 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant font-label text-label-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">Login</button>
+              <button type="button" role="radio" aria-checked="false" class="px-gutter-md py-1.5 rounded text-light-on-surface-variant hover:text-light-on-surface font-label text-label-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">Note</button>
+              <button type="button" role="radio" aria-checked="false" class="px-gutter-md py-1.5 rounded text-light-on-surface-variant hover:text-light-on-surface font-label text-label-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">File</button>
+            </div>
+          </div>
+
+          <!-- Name (Required) & Credentials -->
+          <section class="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-md">
+            <!-- Name -->
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="entry-name" class="flex items-center gap-gutter-xs">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Name</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-primary">Required</span>
+              </label>
+              <input id="entry-name" type="text" required value="GitHub" class="w-full px-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-body text-body-md focus:outline-none focus:ring-2 focus:ring-light-primary focus:border-light-primary">
+            </div>
+
+            <!-- Username -->
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="entry-user" data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Username</label>
+              <input id="entry-user" type="text" value="elena.vance@proton.me" class="w-full px-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-body text-body-md focus:outline-none focus:ring-2 focus:ring-light-primary focus:border-light-primary">
+            </div>
+
+            <!-- Password + Generate button -->
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="entry-pw" data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Password</label>
+              <div class="flex items-center gap-gutter-sm">
+                <div class="relative flex items-center flex-1">
+                  <input id="entry-pw" type="password" value="k9$mP2#xQ8vL!wR4nZ7@" class="w-full pr-10 pl-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-mono text-mono-md focus:outline-none focus:ring-2 focus:ring-light-primary focus:border-light-primary">
+                  <button type="button" aria-label="Show password" onclick="var i=document.getElementById(&#39;entry-pw&#39;); i.type=i.type===&#39;password&#39;?&#39;text&#39;:&#39;password&#39;;" class="absolute right-1.5 inline-flex items-center justify-center w-8 h-8 rounded text-light-on-surface-variant hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                      <circle cx="12" cy="12" r="3"></circle>
+                    </svg>
+                  </button>
+                </div>
+                <button type="button" class="px-gutter-md py-gutter-sm rounded bg-light-primary-tint text-light-on-primary-tint border border-light-outline-variant hover:bg-light-secondary-container font-label text-label-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary shrink-0">
+                  Generate
+                </button>
+              </div>
+            </div>
+
+            <!-- 2FA Setup -->
+            <div class="flex flex-col gap-gutter-xs pt-gutter-xs border-t border-light-outline-variant">
+              <label for="entry-2fa" data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">2FA secret or otpauth link</label>
+              <div class="flex items-center gap-gutter-sm">
+                <input id="entry-2fa" type="text" value="otpauth://totp/GitHub:elena?secret=JBSWY3DPEHPK3PXP" placeholder="Paste Base32 secret or otpauth:// link" class="flex-1 px-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-mono text-mono-sm focus:outline-none focus:ring-2 focus:ring-light-primary focus:border-light-primary">
+                <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-sm rounded bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container font-label text-label-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary shrink-0">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="3" width="7" height="7"></rect>
+                    <rect x="14" y="3" width="7" height="7"></rect>
+                    <rect x="3" y="14" width="7" height="7"></rect>
+                    <path d="M14 14h3v3h-3zM17 17h4v4h-4z"></path>
+                  </svg>
+                  <span>Choose QR image</span>
+                </button>
+              </div>
+              <div class="flex items-center gap-gutter-xs text-success">
+                <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm">Valid TOTP secret · 6 digits · 30 s interval</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Websites & App -->
+          <section class="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-md">
+            <div class="flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Websites</span>
+                <button type="button" class="font-label text-label-md text-light-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary rounded px-1">+ Add website</button>
+              </div>
+              <div class="flex items-center gap-gutter-sm">
+                <input type="url" aria-label="Website 1" value="https://github.com" class="flex-1 px-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-body text-body-md focus:outline-none focus:ring-2 focus:ring-light-primary focus:border-light-primary">
+                <button type="button" aria-label="Remove website" class="w-8 h-8 inline-flex items-center justify-center rounded text-light-on-surface-variant hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="entry-app" data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">App</label>
+              <input id="entry-app" type="text" value="GitHub Desktop" placeholder="Optional desktop or mobile app name" class="w-full px-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-body text-body-md focus:outline-none focus:ring-2 focus:ring-light-primary focus:border-light-primary">
+            </div>
+          </section>
+
+          <!-- Notes & Recovery Codes -->
+          <section class="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-md">
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="entry-notes" data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Notes</label>
+              <textarea id="entry-notes" rows="3" class="w-full px-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-body text-body-md focus:outline-none focus:ring-2 focus:ring-light-primary focus:border-light-primary">Primary engineering account. Hardware key YubiKey 5C NFC is also registered as a passkey backup.</textarea>
+            </div>
+
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="entry-recovery" data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Recovery codes</label>
+              <textarea id="entry-recovery" rows="2" placeholder="Paste single-use recovery codes" class="w-full px-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-mono text-mono-sm focus:outline-none focus:ring-2 focus:ring-light-primary focus:border-light-primary">48291-73920  19482-50391  88412-09341</textarea>
+            </div>
+          </section>
+
+          <!-- Custom Fields (Label, Value, Hidden toggle) -->
+          <section class="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Custom fields</span>
+              <button type="button" class="font-label text-label-md text-light-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary rounded px-1">+ Add custom field</button>
+            </div>
+
+            <div class="grid grid-cols-12 gap-gutter-sm items-center">
+              <input type="text" aria-label="Field label" value="Personal Access Token" class="col-span-4 px-gutter-sm py-1.5 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-body text-body-sm focus:outline-none focus:ring-2 focus:ring-light-primary">
+              <input type="password" aria-label="Field value" value="ghp_84fK2mP9xQ3vL7wR1nZ6tB5c" class="col-span-5 px-gutter-sm py-1.5 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-mono text-mono-sm focus:outline-none focus:ring-2 focus:ring-light-primary">
+              <label class="col-span-2 flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" checked class="w-4 h-4 rounded-sm border-light-outline text-light-primary focus:ring-2 focus:ring-light-primary">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Hidden</span>
+              </label>
+              <button type="button" aria-label="Remove custom field" class="col-span-1 w-8 h-8 inline-flex items-center justify-center rounded text-light-on-surface-variant hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
+            </div>
+          </section>
+
+          <!-- Attachments & Tags -->
+          <section class="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-md">
+            <div class="flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-gutter-sm">
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Attachments</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Max 10 MB each</span>
+                </div>
+                <button type="button" class="px-gutter-sm py-1 rounded bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container font-label text-label-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">Add file</button>
+              </div>
+              <div class="flex items-center justify-between px-gutter-sm py-1.5 rounded bg-light-surface-container-low border border-light-outline-variant">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface truncate">github-recovery-codes.txt · 1.4 KB</span>
+                <button type="button" class="font-label text-label-sm text-light-error hover:underline">Remove</button>
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-gutter-xs pt-gutter-xs border-t border-light-outline-variant">
+              <label for="entry-tags" data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Tags</label>
+              <div class="flex flex-wrap items-center gap-gutter-xs p-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-lowest">
+                <span class="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-full bg-light-primary-tint text-light-on-primary-tint font-label text-label-sm">
+                  <span>work</span>
+                  <button type="button" aria-label="Remove tag work" class="hover:text-light-on-surface">×</button>
+                </span>
+                <span class="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-full bg-light-primary-tint text-light-on-primary-tint font-label text-label-sm">
+                  <span>infra</span>
+                  <button type="button" aria-label="Remove tag infra" class="hover:text-light-on-surface">×</button>
+                </span>
+                <input id="entry-tags" type="text" placeholder="Add tag..." class="flex-1 min-w-24 border-0 p-1 text-body-sm font-body text-light-on-surface placeholder:text-light-on-surface-variant focus:ring-0">
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </form>
+    </main>
+  </div>
+
+  <!-- Unsaved Changes Confirmation Dialog (hidden until Cancel is clicked) -->
+  <div id="unsaved-dialog" role="dialog" aria-modal="true" aria-labelledby="unsaved-title" class="hidden fixed inset-0 z-50 items-center justify-center bg-light-on-surface/40 p-gutter-lg">
+    <div class="w-full max-w-sm rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg flex flex-col gap-gutter-md shadow-sm">
+      <div>
+        <h2 id="unsaved-title" data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface">Discard unsaved changes?</h2>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant mt-gutter-xs text-pretty">
+          You have edited fields in this entry. Leaving now will discard those changes.
+        </p>
+      </div>
+      <div class="flex items-center justify-end gap-gutter-sm">
+        <button type="button" onclick="document.getElementById(&#39;unsaved-dialog&#39;).classList.add(&#39;hidden&#39;); document.getElementById(&#39;unsaved-dialog&#39;).classList.remove(&#39;flex&#39;);" class="px-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low font-label text-label-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">Keep editing</button>
+        <button type="button" onclick="document.getElementById(&#39;unsaved-dialog&#39;).classList.add(&#39;hidden&#39;); document.getElementById(&#39;unsaved-dialog&#39;).classList.remove(&#39;flex&#39;);" class="px-gutter-md py-gutter-sm rounded bg-light-error text-light-on-error hover:opacity-90 font-label text-label-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error">Discard changes</button>
+      </div>
+    </div>
+  </div>
+
+
+
+</body></html>
