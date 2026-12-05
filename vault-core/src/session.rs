@@ -31,19 +31,19 @@ const WALL_JUMP_SLACK: Duration = Duration::from_secs(15);
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum CommandError {
     /// The session has no unlocked vault.
-    #[error("the vault is locked")]
+    #[error("Hushbox is locked")]
     Locked,
     /// Wrong password, wrong key file, and a damaged header share this error.
-    #[error("could not open the vault")]
+    #[error("could not open this Hushbox")]
     UnlockFailed,
     /// The file could not be read or written. The path is not included.
-    #[error("the vault file could not be used")]
+    #[error("the Hushbox file could not be used")]
     Unavailable,
-    /// Another process holds the vault lock.
-    #[error("the vault is already open in another process")]
+    /// Another process holds the file lock.
+    #[error("this Hushbox is already open in another process")]
     InUse,
-    /// The file is a future vault format.
-    #[error("this vault uses a format this version of Vault cannot open")]
+    /// The file is a future format.
+    #[error("this file uses a format this version of Hushbox cannot open")]
     Version,
     /// The id is not in the vault.
     #[error("that item was not found")]
@@ -54,6 +54,9 @@ pub enum CommandError {
     /// The clipboard could not be changed.
     #[error("the clipboard could not be updated")]
     Clipboard,
+    /// The last group of a new recovery key did not match.
+    #[error("the last group does not match")]
+    Confirmation,
 }
 
 /// Inactivity timeout and whether minimizing the window locks the vault.
@@ -491,12 +494,15 @@ impl Session {
             .map_err(map_open_error)
     }
 
-    /// Change the password, rotate the data key, and return the new recovery key.
+    /// Generate a recovery key for a password change and data-key rotation.
+    ///
+    /// The vault file is not written.
     ///
     /// # Errors
     ///
-    /// Returns [`CommandError::UnlockFailed`] when the current password is wrong.
-    pub fn rotate_password(
+    /// Returns [`CommandError::UnlockFailed`] when the current password is wrong
+    /// or the new password is refused.
+    pub fn begin_rotate_password(
         &mut self,
         current: &[u8],
         key_file: Option<&[u8]>,
@@ -505,31 +511,59 @@ impl Session {
         self.ensure_unlocked()?;
         let recovery = self
             .vault_mut()?
-            .change_password_and_rotate_data_key(current, key_file, new_password)
+            .begin_password_and_data_key_rotation(current, key_file, new_password)
             .map_err(map_open_error)?;
         Ok(recovery_text(&recovery))
     }
 
-    /// Replace the recovery key. Old backups stay readable with the previous key.
+    /// After the last group matches, change the password and rotate the data key.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Confirmation`] when the last group does not match.
+    /// Nothing is written in that case.
+    pub fn commit_rotate_password(&mut self, last_group: &str) -> Result<(), CommandError> {
+        self.ensure_unlocked()?;
+        self.vault_mut()?
+            .commit_password_and_data_key_rotation(last_group)
+            .map(|_| ())
+            .map_err(map_open_error)
+    }
+
+    /// Generate a replacement recovery key. The vault file is not written.
     ///
     /// # Errors
     ///
     /// Returns [`CommandError::Locked`] when the vault is locked.
-    pub fn regenerate_recovery(&mut self) -> Result<String, CommandError> {
+    pub fn begin_regenerate_recovery(&mut self) -> Result<String, CommandError> {
         self.ensure_unlocked()?;
         let recovery = self
             .vault_mut()?
-            .regenerate_recovery_key()
+            .begin_recovery_key_replacement()
             .map_err(map_vault)?;
         Ok(recovery_text(&recovery))
     }
 
-    /// Rotate the data key and replace the recovery key.
+    /// Write the new recovery wrap after the last group matches.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Confirmation`] when the last group does not match.
+    /// Nothing is written in that case.
+    pub fn commit_regenerate_recovery(&mut self, last_group: &str) -> Result<(), CommandError> {
+        self.ensure_unlocked()?;
+        self.vault_mut()?
+            .commit_recovery_key_replacement(last_group)
+            .map(|_| ())
+            .map_err(map_open_error)
+    }
+
+    /// Generate a recovery key for rotation and return it. The vault file is not written.
     ///
     /// # Errors
     ///
     /// Returns [`CommandError::UnlockFailed`] when the current password is wrong.
-    pub fn rotate_recovery(
+    pub fn begin_rotate_recovery(
         &mut self,
         current: &[u8],
         key_file: Option<&[u8]>,
@@ -537,9 +571,23 @@ impl Session {
         self.ensure_unlocked()?;
         let recovery = self
             .vault_mut()?
-            .regenerate_recovery_key_and_rotate_data_key(current, key_file)
+            .begin_recovery_key_rotation(current, key_file)
             .map_err(map_open_error)?;
         Ok(recovery_text(&recovery))
+    }
+
+    /// After the last group matches, snapshot, rotate, and replace both wraps.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Confirmation`] when the last group does not match.
+    /// Nothing is written in that case.
+    pub fn commit_rotate_recovery(&mut self, last_group: &str) -> Result<(), CommandError> {
+        self.ensure_unlocked()?;
+        self.vault_mut()?
+            .commit_recovery_key_rotation(last_group)
+            .map(|_| ())
+            .map_err(map_open_error)
     }
 
     /// Delete snapshots taken before the last data-key rotation.
@@ -842,6 +890,7 @@ fn map_vault(error: VaultError) -> CommandError {
         VaultError::Locked => CommandError::InUse,
         VaultError::UnsupportedVersion => CommandError::Version,
         VaultError::Io(_) => CommandError::Unavailable,
+        VaultError::Confirmation => CommandError::Confirmation,
         _ => CommandError::Rejected,
     }
 }
@@ -856,7 +905,9 @@ pub fn map_open_error(error: VaultError) -> CommandError {
         | VaultError::AttachmentTooLarge
         | VaultError::AlreadyExists
         | VaultError::BackupCount
-        | VaultError::NoRotation => CommandError::Rejected,
+        | VaultError::NoRotation
+        | VaultError::NoPendingRotation => CommandError::Rejected,
+        VaultError::Confirmation => CommandError::Confirmation,
         VaultError::Crypto(_) | VaultError::Corrupt | VaultError::Database(_) => {
             CommandError::UnlockFailed
         }

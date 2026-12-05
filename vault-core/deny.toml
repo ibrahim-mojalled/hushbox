@@ -22,14 +22,13 @@
 # this list would mean the nix crate, as well as any of its exclusive
 # dependencies not shared by any other crates, would be ignored, as the target
 # list here is effectively saying which targets you are building for.
+# Desktop targets. An empty list would follow the host only, so macOS
+# clipboard crates would not be checked on a Linux runner.
 targets = [
-    # The triple can be any string, but only the target triples built in to
-    # rustc (as of 1.40) can be checked against actual config expressions
-    #"x86_64-unknown-linux-musl",
-    # You can also specify which target_features you promise are enabled for a
-    # particular target. target_features are currently not validated against
-    # the actual valid features supported by the target architecture.
-    #{ triple = "wasm32-unknown-unknown", features = ["atomics"] },
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
 ]
 # When creating the dependency graph used as the source of truth when checks are
 # executed, this field can be used to prune crates from the graph, removing them
@@ -176,6 +175,11 @@ allow = [
 allow-workspace = false
 # List of crates to deny
 deny = [
+    # Screen lock and sleep use libc, user32, wtsapi32, CoreFoundation, and
+    # AppKit directly, plus objc2 0.6.5 / objc2-foundation 0.3.2 /
+    # objc2-app-kit 0.3.2 on macOS only. Those are the versions Tauri already
+    # links. They were reviewed with this policy: no default features on the
+    # foundation and app-kit crates, and no network client.
     { crate = "reqwest", reason = "Vault makes no network requests" },
     { crate = "hyper", reason = "Vault makes no network requests" },
     { crate = "ureq", reason = "Vault makes no network requests" },

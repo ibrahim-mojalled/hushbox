@@ -1,5 +1,6 @@
 <script lang="ts">
   import { vault } from "./state.svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     label,
@@ -29,8 +30,11 @@
   });
 </script>
 
-<label>
-  {label}
+<label class="secret-field">
+  <span class="secret-label">
+    {label}
+    {#if shown}<span class="tag">Hides after 15 s</span>{/if}
+  </span>
   <span class="row">
     <input
       type={shown ? "text" : "password"}
@@ -41,6 +45,9 @@
       {minlength}
       bind:value
     />
-    <button type="button" onclick={toggle}>{shown ? "Hide" : "Show"}</button>
+    <button type="button" class="quiet" onclick={toggle}>
+      <Icon name="eye" />
+      {shown ? "Hide" : "Show"}
+    </button>
   </span>
 </label>

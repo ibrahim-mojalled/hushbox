@@ -175,27 +175,66 @@
 </script>
 
 {#if vault.view}
-  <article>
-    <header>
-      <h2>{vault.view.name}</h2>
-      <p>{vault.view.username}</p>
+  <article class="detail">
+    <header class="detail-head">
+      <div>
+        <h2>{vault.view.name}</h2>
+        {#if vault.view.kind === "login" && vault.view.username}<p class="muted">{vault.view.username}</p>{/if}
+      </div>
+      <div class="actions">
+        <button type="button" onclick={() => vault.view && edit(vault.view)}>Edit</button>
+        <button type="button" class="danger" onclick={remove}>Delete</button>
+      </div>
     </header>
-    {#if revealed}<p class="secret">{revealed}</p>{/if}
-    <div class="actions">
-      {#if vault.view.has_password}
-        <button type="button" onclick={() => reveal({ field: "password" })}>Show password</button>
-        <button type="button" onclick={() => copy({ field: "password" })}>Copy password</button>
+    {#if vault.view.tags.length}
+      <div class="tags">
+        {#each vault.view.tags as tag (tag)}
+          <span class="tag">{tag}</span>
+        {/each}
+      </div>
+    {/if}
+    <section class="card">
+      {#if vault.view.kind === "login"}
+        {#if vault.view.username}
+          <p class="muted">Username</p>
+          <p>{vault.view.username}</p>
+        {/if}
+        {#if vault.view.websites.length}
+          <p class="muted">Websites</p>
+          <p>{vault.view.websites.join(", ")}</p>
+        {/if}
+        {#if vault.view.app}
+          <p class="muted">App</p>
+          <p>{vault.view.app}</p>
+        {/if}
+      {:else if vault.view.kind === "file"}
+        <p class="muted">File</p>
+        {#if !vault.view.attachments.length}
+          <p>No file attached yet.</p>
+        {/if}
       {/if}
-      {#if vault.view.has_notes}
-        <button type="button" onclick={() => reveal({ field: "notes" })}>Show notes</button>
+      {#if revealed}
+        <p class="muted">Shown secret <span class="tag">Hides after 15 s</span></p>
+        <p class="secret">{revealed}</p>
       {/if}
-      {#if vault.view.has_totp}
-        <button type="button" onclick={showCode}>Show code</button>
-      {/if}
-      <button type="button" onclick={() => vault.view && edit(vault.view)}>Edit</button>
-      <button type="button" onclick={remove}>Delete</button>
-      <button type="button" onclick={attach}>Attach a file</button>
-    </div>
+      <div class="actions">
+        {#if vault.view.kind === "login" && vault.view.has_password}
+          <button type="button" onclick={() => reveal({ field: "password" })}>Show password</button>
+          <button type="button" onclick={() => copy({ field: "password" })}>Copy password</button>
+        {/if}
+        {#if vault.view.kind === "login" && vault.view.has_totp}
+          <button type="button" onclick={showCode}>Show code</button>
+        {/if}
+        {#if vault.view.has_notes}
+          <button type="button" onclick={() => reveal({ field: "notes" })}>
+            {vault.view.kind === "file" ? "Show description" : "Show notes"}
+          </button>
+        {/if}
+        {#if vault.view.kind === "file" || vault.view.attachments.length}
+          <button type="button" onclick={attach}>Attach a file</button>
+        {/if}
+      </div>
+    </section>
     {#if vault.view.attachments.length}
       <ul>
         {#each vault.view.attachments as file (file.blob_id)}
@@ -209,5 +248,7 @@
     {/if}
   </article>
 {:else}
-  <p class="muted">Select an entry, or create one.</p>
+  <div class="detail">
+    <p class="muted">Select an entry, or create one.</p>
+  </div>
 {/if}

@@ -1,0 +1,239 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  package:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            args: --bundles deb,appimage
+          - os: windows-latest
+            args: --bundles nsis,msi
+          - os: macos-latest
+            args: --target universal-apple-darwin --bundles dmg
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.99.1
+          components: clippy
+      - name: Apple targets
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Ubuntu packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libdbus-1-dev file xvfb strace sway python3
+          sudo apt-get install -y libfuse2 || sudo apt-get install -y libfuse2t64
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
+        with:
+          tool: cargo-deny,cargo-audit
+      - name: Test
+        run: cargo test --workspace -- --test-threads=8
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Deny vault-core
+        run: cargo deny --manifest-path vault-core/Cargo.toml --config vault-core/deny.toml check
+      - name: Deny vault-app
+        run: cargo deny --manifest-path vault-app/src-tauri/Cargo.toml --config vault-app/src-tauri/deny.toml check
+      - name: Audit
+        run: cargo audit
+      - name: Frontend
+        working-directory: vault-app
+        run: npm ci && npm test && npm audit
+      - name: Install tauri-cli 2.13.0
+        run: cargo install tauri-cli --version 2.13.0 --locked
+      - name: Optional Apple signing
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          write_secret() {
+            if [ -n "$2" ]; then
+              {
+                echo "$1<<HUSHBOX_SIGNING_VALUE"
+                printf '%s\n' "$2"
+                echo "HUSHBOX_SIGNING_VALUE"
+              } >> "$GITHUB_ENV"
+            fi
+          }
+          if [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_CERTIFICATE_PASSWORD" ]; then
+            write_secret APPLE_CERTIFICATE "$APPLE_CERTIFICATE"
+            write_secret APPLE_CERTIFICATE_PASSWORD "$APPLE_CERTIFICATE_PASSWORD"
+            write_secret APPLE_SIGNING_IDENTITY "$APPLE_SIGNING_IDENTITY"
+          fi
+          if [ -n "$APPLE_ID" ] && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            write_secret APPLE_ID "$APPLE_ID"
+            write_secret APPLE_PASSWORD "$APPLE_PASSWORD"
+            write_secret APPLE_TEAM_ID "$APPLE_TEAM_ID"
+          fi
+      - name: Optional Windows signing
+        id: sign
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$WINDOWS_CERTIFICATE" ] || [ -z "$WINDOWS_CERTIFICATE_PASSWORD" ]; then
+            echo "extra=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          thumb=$(powershell.exe -NoProfile -Command '$raw = ($env:WINDOWS_CERTIFICATE -replace "\s",""); $bytes = [Convert]::FromBase64String($raw); $pfx = Join-Path $env:RUNNER_TEMP "hushbox.pfx"; [IO.File]::WriteAllBytes($pfx, $bytes); $secure = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force; Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $secure | Out-Null; $thumb = (Get-PfxData -FilePath $pfx -Password $secure).EndEntityCertificates[0].Thumbprint; Remove-Item $pfx -Force; Write-Output $thumb')
+          thumb=$(printf '%s' "$thumb" | tr -d '\r\n ')
+          python -c 'import json, sys; payload={"bundle":{"windows":{"certificateThumbprint":sys.argv[1],"digestAlgorithm":"sha256","timestampUrl":"http://timestamp.digicert.com"}}}; [json.dump(payload, open(path, "w")) for path in sys.argv[2:]]' "$thumb" "$GITHUB_WORKSPACE/vault-app/windows-sign.json" "$GITHUB_WORKSPACE/vault-app/src-tauri/windows-sign.json"
+          echo "extra= --config windows-sign.json" >> "$GITHUB_OUTPUT"
+      - name: Package
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Leave the CI=true path in the DMG script. Finder automation is not
+          # available on the macOS runner, and the app inside the image is unchanged.
+          TAURI_BUNDLER_DMG_IGNORE_CI: "false"
+        with:
+          projectPath: vault-app
+          tauriScript: cargo tauri
+          args: ${{ matrix.args }}${{ steps.sign.outputs.extra }}
+          tagName: ${{ github.ref_name }}
+          releaseName: Hushbox ${{ github.ref_name }}
+          releaseDraft: true
+          uploadUpdaterJson: false
+          uploadUpdaterSignatures: false
+          retryAttempts: 5
+          releaseBody: |
+            Unsigned installers unless the signing secrets listed in README.md are set.
+            Verify SHA256SUMS and the build provenance attestation.
+            Installing this build does not rewrite an existing .hushbox file.
+      - name: Collect installers
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          find vault-app/src-tauri/target -type f -path '*/bundle/*' \
+            \( -name '*.deb' -o -name '*.AppImage' -o -name '*.msi' -o -name '*.exe' -o -name '*.dmg' -o -name '*.tar.gz' \) \
+            ! -name '*.sig' -exec cp {} release-assets/ \;
+          find release-assets -type f | grep -q .
+      - name: Check the installer for source maps and devtools
+        shell: bash
+        run: python3 .github/scripts/check-release-artifacts.py || python .github/scripts/check-release-artifacts.py
+      - name: Install and self-test
+        if: runner.os == 'Linux'
+        run: bash .github/scripts/linux-install-selftest.sh
+      - name: Install and self-test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .github/scripts/windows-install-selftest.ps1
+      - name: Install and self-test
+        if: runner.os == 'macOS'
+        run: bash .github/scripts/macos-install-selftest.sh
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: "release-assets/*"
+
+  checksums:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hash the draft assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p assets
+          gh release download "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --dir assets --clobber
+          rm -f assets/SHA256SUMS
+          (
+            cd assets
+            sha256sum -- * > ../SHA256SUMS
+          )
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: SHA256SUMS
+      - name: Attach SHA256SUMS
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${GITHUB_REF_NAME}" SHA256SUMS --clobber
+
+  # Older OS images build and install their own package. A .deb from
+  # ubuntu-latest is not expected to run on Ubuntu 22.04, so these jobs do not
+  # upload over the release assets.
+  compat:
+    name: compat ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            bundles: deb,appimage
+          - os: windows-2022
+            bundles: nsis,msi
+          - os: macos-15-intel
+            bundles: dmg
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.99.1
+      - name: Ubuntu packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libdbus-1-dev xvfb strace sway python3
+      - name: Frontend
+        working-directory: vault-app
+        run: npm ci
+      - name: Install tauri-cli 2.13.0
+        run: cargo install tauri-cli --version 2.13.0 --locked
+      - name: Package
+        env:
+          TAURI_BUNDLER_DMG_IGNORE_CI: "false"
+        run: cargo tauri build --manifest-path vault-app/src-tauri/Cargo.toml --bundles ${{ matrix.bundles }}
+      - name: Check the installer for source maps and devtools
+        shell: bash
+        run: python3 .github/scripts/check-release-artifacts.py || python .github/scripts/check-release-artifacts.py
+      - name: Install and self-test
+        if: runner.os == 'Linux'
+        run: bash .github/scripts/linux-install-selftest.sh
+      - name: Install and self-test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .github/scripts/windows-install-selftest.ps1
+      - name: Install and self-test
+        if: runner.os == 'macOS'
+        run: bash .github/scripts/macos-install-selftest.sh
+
+  verify:
+    needs: checksums
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check SHA256SUMS and the build attestation
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p assets
+          gh release download "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --dir assets --clobber
+          mv assets/SHA256SUMS SHA256SUMS
+          (cd assets && sha256sum -c ../SHA256SUMS)
+          for file in assets/*; do
+            gh attestation verify "$file" --repo "${GITHUB_REPOSITORY}"
+          done
+          gh attestation verify SHA256SUMS --repo "${GITHUB_REPOSITORY}"

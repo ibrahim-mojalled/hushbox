@@ -1,0 +1,26 @@
+Hushbox End User License Agreement
+Revision: 1
+
+Copyright (c) 2026 Ibrahim Mojalled. All rights reserved.
+
+Hushbox is proprietary software. It is not open source. This agreement covers Hushbox's own code. It does not change the licenses of the open-source components listed in THIRD_PARTY_LICENSES.txt.
+
+1. Grant
+
+The copyright holder grants you a personal, non-commercial license to install and use Hushbox. The license is only for you. It is not for a company, a client, or any other person.
+
+2. What you may not do
+
+You may not redistribute Hushbox. You may not sell it, rent it, or include it in something you charge for. You may not reverse engineer, decompile, or disassemble it, except where a law that applies to you does not allow that limit. You may not create derivative works from it.
+
+3. No warranty
+
+Hushbox is provided "as is", without warranty of any kind, whether express or implied, including any warranty of fitness for a particular purpose or non-infringement. The entire risk of using it stays with you.
+
+4. No liability
+
+The copyright holder is not liable for any claim, damage, or other liability arising from Hushbox or from your use of it, whether in contract, tort, or otherwise. This includes loss of data and loss of a password, a key file, or a recovery key.
+
+5. End
+
+This license ends if you break it. When it ends, you must stop using Hushbox and delete the copies you installed. Sections 3 and 4 still apply.

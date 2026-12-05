@@ -371,6 +371,11 @@ fn check_password(password: &[u8]) -> Result<(), CryptoError> {
     }
 }
 
+/// Reject an empty password or one past [`PASSWORD_MAX_LEN`], without deriving a key.
+pub(crate) fn accept_password(password: &[u8]) -> Result<(), CryptoError> {
+    check_password(password)
+}
+
 /// SHA-256(domain || u64-le length || bytes), used as the Argon2 secret.
 ///
 /// The length is always 8 bytes. Files longer than [`KEY_FILE_MAX_LEN`] are
@@ -581,6 +586,44 @@ fn build_aad(domain: &[u8], format_version: u32, id: Option<&[u8; 16]>) -> Vec<u
         out.extend_from_slice(id);
     }
     out
+}
+
+/// The last four characters of [`encode_recovery_key`], without the hyphen.
+///
+/// The recovery rotation shows the full key, then asks for this group before
+/// it writes the vault.
+#[must_use]
+pub fn recovery_last_group(key: &SecretKey) -> SecretString {
+    let encoded = encode_recovery_key(key);
+    let group = encoded
+        .expose_secret()
+        .rsplit('-')
+        .next()
+        .unwrap_or_default();
+    SecretString::from(group.to_string())
+}
+
+/// Whether `typed` is the last group of `key`.
+///
+/// ASCII spaces and hyphens are ignored. The comparison is constant time when
+/// both sides are four characters.
+#[must_use]
+pub fn recovery_last_group_matches(key: &SecretKey, typed: &str) -> bool {
+    let expected = recovery_last_group(key);
+    let mut got = Zeroizing::new(String::new());
+    for character in typed.chars() {
+        if character.is_ascii_whitespace() || character == '-' {
+            continue;
+        }
+        if !character.is_ascii() {
+            return false;
+        }
+        got.push(character.to_ascii_uppercase());
+    }
+    if got.len() != expected.expose_secret().len() {
+        return false;
+    }
+    bool::from(got.as_bytes().ct_eq(expected.expose_secret().as_bytes()))
 }
 
 /// Printable recovery key: Base32 of the key, then 8 Base32 characters of checksum.

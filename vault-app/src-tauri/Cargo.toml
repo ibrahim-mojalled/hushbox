@@ -4,11 +4,11 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.92"
 publish = false
-description = "Vault desktop shell"
-default-run = "vault"
+description = "Hushbox desktop shell"
+default-run = "hushbox"
 
 [[bin]]
-name = "vault"
+name = "hushbox"
 path = "src/main.rs"
 
 # Tauri versions verified on 2026-12-01. The devtools feature is not enabled.

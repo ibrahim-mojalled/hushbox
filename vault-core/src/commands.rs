@@ -36,17 +36,27 @@ pub const COMMANDS: &[(&str, bool)] = &[
     ("generate_passphrase", true),
     ("entry_totp", true),
     ("change_password", true),
-    ("rotate_password", true),
-    ("regenerate_recovery", true),
-    ("rotate_recovery", true),
+    ("begin_rotate_password", true),
+    ("commit_rotate_password", true),
+    ("begin_regenerate_recovery", true),
+    ("commit_regenerate_recovery", true),
+    ("begin_rotate_recovery", true),
+    ("commit_rotate_recovery", true),
     ("delete_old_backups", true),
     ("export_vault", true),
     ("note_activity", true),
     ("set_lock_policy", true),
+    ("security_status", false),
+    ("eula_accepted", false),
+    ("accept_eula", false),
+    ("license_text", false),
+    ("third_party_notices", false),
 ];
 
-/// Vault files use this extension, without the leading dot.
-pub const VAULT_EXTENSION: &str = "vault";
+/// Hushbox files use this extension, without the leading dot.
+///
+/// Dialogs offer it as the default. Opening a file does not check it.
+pub const VAULT_EXTENSION: &str = "hushbox";
 
 /// File dialogs. The webview does not pass paths in.
 pub trait Locations {
@@ -61,7 +71,7 @@ pub trait Locations {
     /// Choose where to write a vault file.
     ///
     /// The default asks for an export path. The shell overrides this so the
-    /// dialog offers the [`.vault`](VAULT_EXTENSION) extension.
+    /// dialog offers the [`.hushbox`](VAULT_EXTENSION) extension.
     fn pick_vault_save(&mut self) -> Result<PathBuf, CommandError> {
         self.pick_export()
     }
@@ -120,6 +130,23 @@ pub fn create_vault(
     use_key_file: bool,
     params: &KdfParams,
 ) -> Result<String, CommandError> {
+    let (path, key) = choose_new_vault(locations, use_key_file)?;
+    session.create_vault(&path, password, key.as_deref(), params)
+}
+
+/// Ask for the new vault path and, when requested, write a new key file.
+///
+/// Call this before locking the session. The dialogs block until the user
+/// answers, and the window thread must stay free to paint them.
+///
+/// # Errors
+///
+/// Returns [`CommandError::Rejected`] when the chosen vault file already exists
+/// or the key file cannot be created.
+pub fn choose_new_vault(
+    locations: &mut dyn Locations,
+    use_key_file: bool,
+) -> Result<(PathBuf, Option<Vec<u8>>), CommandError> {
     let path = locations.pick_vault_save()?;
     if path.exists() {
         return Err(CommandError::Rejected);
@@ -132,7 +159,7 @@ pub fn create_vault(
     } else {
         None
     };
-    session.create_vault(&path, password, key.as_deref(), params)
+    Ok((path, key))
 }
 
 /// Lock the open vault.
@@ -258,28 +285,48 @@ pub fn change_password(
     session.change_password(current, key_file, new_password)
 }
 
-/// Change the password and rotate the data key.
-pub fn rotate_password(
+/// Generate a recovery key for a password change and data-key rotation.
+///
+/// The vault file is not written.
+pub fn begin_rotate_password(
     session: &mut Session,
     current: &[u8],
     key_file: Option<&[u8]>,
     new_password: &[u8],
 ) -> Result<String, CommandError> {
-    session.rotate_password(current, key_file, new_password)
+    session.begin_rotate_password(current, key_file, new_password)
 }
 
-/// Replace the recovery key.
-pub fn regenerate_recovery(session: &mut Session) -> Result<String, CommandError> {
-    session.regenerate_recovery()
+/// Change the password and rotate after the last group matches.
+pub fn commit_rotate_password(session: &mut Session, last_group: &str) -> Result<(), CommandError> {
+    session.commit_rotate_password(last_group)
 }
 
-/// Rotate the data key and replace the recovery key.
-pub fn rotate_recovery(
+/// Generate a replacement recovery key. The vault file is not written.
+pub fn begin_regenerate_recovery(session: &mut Session) -> Result<String, CommandError> {
+    session.begin_regenerate_recovery()
+}
+
+/// Write the new recovery wrap after the last group matches.
+pub fn commit_regenerate_recovery(
+    session: &mut Session,
+    last_group: &str,
+) -> Result<(), CommandError> {
+    session.commit_regenerate_recovery(last_group)
+}
+
+/// Generate a recovery key for rotation. The vault file is not written.
+pub fn begin_rotate_recovery(
     session: &mut Session,
     current: &[u8],
     key_file: Option<&[u8]>,
 ) -> Result<String, CommandError> {
-    session.rotate_recovery(current, key_file)
+    session.begin_rotate_recovery(current, key_file)
+}
+
+/// Write the rotation after the last group of the new recovery key matches.
+pub fn commit_rotate_recovery(session: &mut Session, last_group: &str) -> Result<(), CommandError> {
+    session.commit_rotate_recovery(last_group)
 }
 
 /// Delete snapshots from before the last rotation.
@@ -324,6 +371,14 @@ pub struct LockSettings {
     pub timeout_secs: u64,
     /// Whether minimizing the window locks the vault.
     pub lock_on_minimize: bool,
+}
+
+/// Version, build commit, and the protections active in this process.
+///
+/// This does not open a vault and does not write to the clipboard.
+#[must_use]
+pub fn security_status(version: &str) -> crate::SecurityStatus {
+    crate::security_status(version)
 }
 
 /// Read the key file from a dialog when the vault requires one.
@@ -396,11 +451,14 @@ fn call_locked(name: &str, session: &mut Session) -> Result<(), CommandError> {
         }
         "entry_totp" => entry_totp(session, "ab", 0).map(|_| ()),
         "change_password" => change_password(session, b"current", None, b"new-password-value"),
-        "rotate_password" => {
-            rotate_password(session, b"current", None, b"new-password-value").map(|_| ())
+        "begin_rotate_password" => {
+            begin_rotate_password(session, b"current", None, b"new-password-value").map(|_| ())
         }
-        "regenerate_recovery" => regenerate_recovery(session).map(|_| ()),
-        "rotate_recovery" => rotate_recovery(session, b"current", None).map(|_| ()),
+        "commit_rotate_password" => commit_rotate_password(session, "AAAA"),
+        "begin_regenerate_recovery" => begin_regenerate_recovery(session).map(|_| ()),
+        "commit_regenerate_recovery" => commit_regenerate_recovery(session, "AAAA"),
+        "begin_rotate_recovery" => begin_rotate_recovery(session, b"current", None).map(|_| ()),
+        "commit_rotate_recovery" => commit_rotate_recovery(session, "AAAA"),
         "delete_old_backups" => delete_old_backups(session).map(|_| ()),
         "export_vault" => export_vault(
             session,
@@ -567,6 +625,7 @@ mod tests {
     #[test]
     fn every_locked_command_returns_the_same_error() {
         let shell = include_str!("../../vault-app/src-tauri/src/main.rs");
+        let build = include_str!("../../vault-app/src-tauri/build.rs");
         let mut session = Session::new(Box::new(MemoryClipboard::default()));
         assert!(!session.is_unlocked());
         for (name, needs_unlock) in COMMANDS {
@@ -574,12 +633,16 @@ mod tests {
                 shell.contains(&format!("fn {name}")),
                 "{name} is missing from the desktop shell"
             );
+            assert!(
+                build.contains(&format!("\"{name}\"")),
+                "{name} is missing from the Tauri permission list"
+            );
             if !needs_unlock {
                 continue;
             }
             let err = call_locked(name, &mut session).expect_err(name);
             assert_eq!(err, CommandError::Locked, "{name}");
-            assert_eq!(err.to_string(), "the vault is locked");
+            assert_eq!(err.to_string(), "Hushbox is locked");
         }
     }
 
@@ -736,7 +799,11 @@ mod tests {
         assert!(generated.value.contains('-'));
         assert_eq!(
             history_exclusion(),
-            if cfg!(any(target_os = "linux", target_os = "windows")) {
+            if cfg!(any(
+                target_os = "linux",
+                target_os = "windows",
+                target_os = "macos"
+            )) {
                 HistoryExclusion::Applied
             } else {
                 HistoryExclusion::Unsupported
@@ -750,6 +817,15 @@ mod tests {
         assert!(os_event_should_lock("PrepareForSleep", Some(true)));
         assert!(!os_event_should_lock("PrepareForSleep", Some(false)));
         assert!(!os_event_should_lock("Unlock", None));
+        assert!(os_event_should_lock("WTS_SESSION_LOCK", None));
+        assert!(!os_event_should_lock("WTS_SESSION_UNLOCK", None));
+        assert!(os_event_should_lock("PBT_APMSUSPEND", None));
+        assert!(os_event_should_lock("com.apple.screenIsLocked", None));
+        assert!(os_event_should_lock(
+            "NSWorkspaceWillSleepNotification",
+            None
+        ));
+        assert!(!os_event_should_lock("com.apple.screenIsUnlocked", None));
         let _ = crate::platform::content_protection_supported();
         let _ = crate::platform::disable_core_dumps_and_ptrace();
         let _ = crate::platform::SystemClipboard::open();
@@ -762,16 +838,20 @@ mod tests {
         assert!(!capability.contains("opener:"));
         let config = include_str!("../../vault-app/src-tauri/tauri.conf.json");
         assert!(config.contains("default-src 'self'"));
-        assert!(config.contains("\"productName\": \"Vault\""));
-        assert!(config.contains("\"mainBinaryName\": \"vault\""));
+        assert!(config.contains("\"productName\": \"Hushbox\""));
+        assert!(config.contains("\"mainBinaryName\": \"hushbox\""));
         assert!(config.contains("com.hushbox.vault"));
         assert!(config.contains("\"deb\""));
         assert!(config.contains("\"appimage\""));
         assert!(config.contains("\"nsis\""));
         assert!(config.contains("\"msi\""));
-        assert_eq!(VAULT_EXTENSION, "vault");
+        assert!(config.contains("\"dmg\""));
+        assert!(config.contains("\"offlineInstaller\""));
+        assert!(config.contains("\"currentUser\""));
+        assert!(config.contains("windows/hooks.nsh"));
+        assert_eq!(VAULT_EXTENSION, "hushbox");
         let shell = include_str!("../../vault-app/src-tauri/src/main.rs");
-        assert!(shell.contains(".title(\"Vault\")"));
+        assert!(shell.contains(".title(\"Hushbox\")"));
         assert!(shell.contains("VAULT_EXTENSION"));
         let app_manifest = include_str!("../../vault-app/src-tauri/Cargo.toml");
         assert!(app_manifest

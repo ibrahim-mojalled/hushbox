@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Vault",
-  "mainBinaryName": "vault",
+  "productName": "Hushbox",
+  "mainBinaryName": "hushbox",
   "version": "0.1.0",
   "identifier": "com.hushbox.vault",
   "build": {
@@ -30,17 +30,22 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["deb", "appimage", "nsis", "msi"],
+    "targets": ["deb", "appimage", "nsis", "msi", "dmg"],
     "createUpdaterArtifacts": false,
+    "resources": {
+      "../../LICENSE.txt": "LICENSE.txt",
+      "../../THIRD_PARTY_LICENSES.txt": "THIRD_PARTY_LICENSES.txt"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
-      "icons/icon.ico"
+      "icons/icon.ico",
+      "icons/icon.icns"
     ],
     "category": "Utility",
     "shortDescription": "Offline encrypted password and notes manager",
-    "longDescription": "Vault keeps passwords and notes in an encrypted file on this computer. It does not use an account or a network.",
+    "longDescription": "Hushbox keeps passwords and notes in an encrypted file on this computer. It does not use an account or a network.",
     "linux": {
       "deb": {
         "depends": [
@@ -51,8 +56,13 @@
       }
     },
     "windows": {
+      "webviewInstallMode": {
+        "type": "offlineInstaller",
+        "silent": true
+      },
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerHooks": "windows/hooks.nsh"
       }
     }
   }

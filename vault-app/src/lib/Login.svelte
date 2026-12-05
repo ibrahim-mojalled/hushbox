@@ -1,6 +1,7 @@
 <script lang="ts">
   import { call } from "./api";
   import SecretInput from "./SecretInput.svelte";
+  import Icon from "./Icon.svelte";
   import { report, vault } from "./state.svelte";
 
   let password = $state("");
@@ -38,23 +39,31 @@
   }
 </script>
 
-<section class="panel">
-  <h1>Vault</h1>
-  <form onsubmit={open}>
-    {#if useRecovery}
-      <SecretInput label="Recovery key" bind:value={recovery} />
-    {:else}
-      <SecretInput label="Master password" bind:value={password} minlength={12} />
-      <label class="check">
-        <input type="checkbox" bind:checked={keyFile} />
-        This vault uses a key file
-      </label>
-    {/if}
-    <button type="submit">Unlock</button>
-  </form>
-  <button type="button" class="quiet" onclick={() => (useRecovery = !useRecovery)}>
-    {useRecovery ? "Use the master password" : "Use the recovery key"}
-  </button>
-  <button type="button" class="quiet" onclick={() => { vault.error = ""; vault.screen = "setup"; }}>Create a new vault</button>
-  {#if vault.error}<p class="error">{vault.error}</p>{/if}
+<section class="gate">
+  <div class="panel">
+    <div class="brand"><Icon name="lock" /> Hushbox</div>
+    <div>
+      <h1>Hushbox</h1>
+      <p class="lede">
+        {useRecovery ? "Enter the recovery key to unlock." : "Enter your master password to unlock."}
+      </p>
+    </div>
+    <form onsubmit={open}>
+      {#if useRecovery}
+        <SecretInput label="Recovery key" bind:value={recovery} />
+      {:else}
+        <SecretInput label="Master password" bind:value={password} minlength={12} />
+        <label class="check">
+          <input type="checkbox" bind:checked={keyFile} />
+          This Hushbox uses a key file
+        </label>
+      {/if}
+      <button type="submit" class="primary">Unlock</button>
+    </form>
+    {#if vault.error}<p class="error">{vault.error}</p>{/if}
+    <button type="button" class="quiet" onclick={() => (useRecovery = !useRecovery)}>
+      {useRecovery ? "Use the master password" : "Use the recovery key"}
+    </button>
+    <button type="button" class="quiet" onclick={() => { vault.error = ""; vault.screen = "setup"; }}>Create a new Hushbox</button>
+  </div>
 </section>

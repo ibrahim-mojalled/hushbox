@@ -1,6 +1,6 @@
 {
   "identifier": "main",
-  "description": "Vault commands and the lock event. Dialogs and the clipboard are called from Rust, so the webview has no plugin permissions for them.",
+  "description": "Hushbox commands and the lock event. Dialogs and the clipboard are called from Rust, so the webview has no plugin permissions for them.",
   "windows": ["main"],
   "permissions": [
     "core:event:default",
@@ -22,12 +22,20 @@
     "allow-generate-passphrase",
     "allow-entry-totp",
     "allow-change-password",
-    "allow-rotate-password",
-    "allow-regenerate-recovery",
-    "allow-rotate-recovery",
+    "allow-begin-rotate-password",
+    "allow-commit-rotate-password",
+    "allow-begin-regenerate-recovery",
+    "allow-commit-regenerate-recovery",
+    "allow-begin-rotate-recovery",
+    "allow-commit-rotate-recovery",
     "allow-delete-old-backups",
     "allow-export-vault",
     "allow-note-activity",
-    "allow-set-lock-policy"
+    "allow-set-lock-policy",
+    "allow-security-status",
+    "allow-eula-accepted",
+    "allow-accept-eula",
+    "allow-license-text",
+    "allow-third-party-notices"
   ]
 }

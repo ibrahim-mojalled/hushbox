@@ -30,5 +30,5 @@ export function wipe(): void {
 }
 
 export function report(error: unknown): void {
-  vault.error = error instanceof Error ? error.message : "the vault file could not be used";
+  vault.error = error instanceof Error ? error.message : "the Hushbox file could not be used";
 }

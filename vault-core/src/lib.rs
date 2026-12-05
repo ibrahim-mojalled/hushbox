@@ -12,6 +12,7 @@ mod crypto;
 mod generator;
 pub mod model;
 pub mod platform;
+mod selftest;
 pub mod session;
 mod totp;
 mod vault;
@@ -29,6 +30,7 @@ pub use generator::{
     generate_passphrase, generate_password, GeneratedSecret, GeneratorError, PassphraseOptions,
     PasswordOptions, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH,
 };
+pub use selftest::{run_selftest, security_status, SecurityStatus, SelfTestMode, SelfTestReport};
 pub use totp::{
     normalize_totp_secret, totp_code, totp_from_base32, totp_from_otpauth, TotpAlgorithm, TotpCode,
     TotpParams, TotpParseError,

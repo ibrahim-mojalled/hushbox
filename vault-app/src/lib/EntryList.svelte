@@ -2,10 +2,20 @@
   import { onMount } from "svelte";
 
   import { call } from "./api";
+  import Icon from "./Icon.svelte";
   import { report, vault } from "./state.svelte";
   import { blankEntry, type EntrySummary } from "./types";
 
+  let { filter = "all" }: { filter?: "all" | "favorite" | "login" | "note" | "file" } = $props();
   let query = $state("");
+
+  const visible = $derived(
+    vault.entries.filter((entry) => {
+      if (filter === "all") return true;
+      if (filter === "favorite") return entry.favorite;
+      return entry.kind === filter;
+    }),
+  );
 
   async function refresh(): Promise<void> {
     try {
@@ -22,7 +32,11 @@
   });
 
   function add(): void {
-    vault.draft = blankEntry();
+    const draft = blankEntry();
+    if (filter === "login" || filter === "note" || filter === "file") {
+      draft.kind = filter;
+    }
+    vault.draft = draft;
     vault.view = null;
     vault.selected = null;
     vault.editing = true;
@@ -37,26 +51,36 @@
       report(error);
     }
   }
+
+  function subtitle(entry: EntrySummary): string {
+    return entry.username || entry.websites[0] || entry.app || entry.kind;
+  }
 </script>
 
 <div class="list">
-  <form
-    onsubmit={(event) => {
-      event.preventDefault();
-      void refresh();
-    }}
-  >
-    <input type="search" placeholder="Search" autocomplete="off" spellcheck="false" bind:value={query} />
-  </form>
-  <button type="button" onclick={add}>New entry</button>
+  <div class="list-head">
+    <form
+      class="search"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void refresh();
+      }}
+    >
+      <Icon name="search" />
+      <input type="search" placeholder="Search" autocomplete="off" spellcheck="false" bind:value={query} />
+    </form>
+    <button type="button" class="primary" onclick={add}><Icon name="plus" /> New</button>
+  </div>
   <ul>
-    {#each vault.entries as entry (entry.id)}
+    {#each visible as entry (entry.id)}
       <li>
-        <button type="button" class:selected={vault.selected === entry.id} onclick={() => choose(entry.id)}>
+        <button type="button" class="item" class:selected={vault.selected === entry.id} onclick={() => choose(entry.id)}>
           <strong>{entry.name}</strong>
-          <span>{entry.username}</span>
+          <span>{subtitle(entry)}</span>
         </button>
       </li>
+    {:else}
+      <li><p class="muted">No items in this list.</p></li>
     {/each}
   </ul>
 </div>

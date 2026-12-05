@@ -19,6 +19,8 @@
 targets = [
     "x86_64-unknown-linux-gnu",
     "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
 ]
 # When creating the dependency graph used as the source of truth when checks are
 # executed, this field can be used to prune crates from the graph, removing them
@@ -169,6 +171,9 @@ allow = [
 allow-workspace = false
 # List of crates to deny
 deny = [
+    # macOS lock signals add no crate beyond objc2 0.6.5, objc2-foundation
+    # 0.3.2, and objc2-app-kit 0.3.2, which Tauri already links. Windows uses
+    # user32 and wtsapi32 directly. None of those add a network client.
     { crate = "reqwest", reason = "Vault makes no network requests" },
     { crate = "hyper", reason = "Vault makes no network requests" },
     { crate = "ureq", reason = "Vault makes no network requests" },
@@ -212,6 +217,7 @@ skip = [
     { crate = "miniz_oxide", reason = "Two copies come in through Tauri's image and compression crates." },
     { crate = "quick-xml", reason = "The Wayland clipboard stack and Tauri's plist parser use different quick-xml releases." },
     { crate = "system-deps", reason = "gtk and webkit sys crates in Tauri's Linux backend do not share one system-deps release." },
+    { crate = "base64", reason = "swift-rs 1.0.9, pulled by tauri-utils on macOS, still uses base64 0.21. plist and tauri-codegen use base64 0.23." },
 ]
 # Similarly to `skip` allows you to skip certain crates during duplicate
 # detection. Unlike skip, it also includes the entire tree of transitive

@@ -12,5 +12,9 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    // Vite 8 minifies production builds with oxc. Source maps are not emitted,
+    // so a release installer does not contain the original frontend source.
+    minify: "oxc",
+    sourcemap: false,
   },
 });

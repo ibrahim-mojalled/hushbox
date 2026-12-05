@@ -50,31 +50,35 @@
   }
 </script>
 
-<section>
+<section class="page">
   <h2>Generator</h2>
-  <label class="check">
-    <input type="radio" bind:group={mode} value="passphrase" />
-    Passphrase
-  </label>
-  <label class="check">
-    <input type="radio" bind:group={mode} value="password" />
-    Password
-  </label>
-  {#if mode === "passphrase"}
-    <label>
-      Words
-      <input type="number" min="6" max="64" bind:value={words} />
-    </label>
-  {:else}
-    <label>
-      Length
-      <input type="number" min="12" max="128" bind:value={length} />
-    </label>
-  {/if}
-  <button type="button" onclick={generate}>Generate</button>
-  {#if value}
-    <SecretInput label="Result" bind:value />
-    <p>{entropy.toFixed(1)} bits</p>
-    <button type="button" onclick={copy}>Copy</button>
-  {/if}
+  <div class="card">
+    <div class="choices" role="radiogroup" aria-label="Generator type">
+      <label class="check">
+        <input type="radio" bind:group={mode} value="passphrase" />
+        Passphrase
+      </label>
+      <label class="check">
+        <input type="radio" bind:group={mode} value="password" />
+        Password
+      </label>
+    </div>
+    {#if mode === "passphrase"}
+      <label>
+        Words
+        <input type="number" min="6" max="64" bind:value={words} />
+      </label>
+    {:else}
+      <label>
+        Length
+        <input type="number" min="12" max="128" bind:value={length} />
+      </label>
+    {/if}
+    <button type="button" class="primary" onclick={generate}>Generate</button>
+    {#if value}
+      <SecretInput label="Result" bind:value />
+      <p class="muted">{entropy.toFixed(1)} bits</p>
+      <button type="button" onclick={copy}>Copy</button>
+    {/if}
+  </div>
 </section>

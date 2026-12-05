@@ -31,24 +31,32 @@
   async function save(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     vault.error = "";
+    const kind = vault.draft.kind;
+    const login = kind === "login";
     const entry = {
       ...vault.draft,
-      websites: split(websites),
+      username: login ? vault.draft.username : "",
+      password: login ? vault.draft.password : "",
+      websites: login ? split(websites) : [],
+      app: login ? vault.draft.app : "",
       tags: split(tags),
-      recovery_codes: recovery
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0),
-      totp: totpSecret
-        ? {
-            secret: totpSecret,
-            algorithm: vault.draft.totp?.algorithm ?? "sha1",
-            digits: vault.draft.totp?.digits ?? 6,
-            period: vault.draft.totp?.period ?? 30,
-            issuer: vault.draft.totp?.issuer ?? null,
-            account: vault.draft.totp?.account || vault.draft.name,
-          }
-        : null,
+      recovery_codes: login
+        ? recovery
+            .split("\n")
+            .map((line) => line.trim())
+            .filter((line) => line.length > 0)
+        : [],
+      totp:
+        login && totpSecret
+          ? {
+              secret: totpSecret,
+              algorithm: vault.draft.totp?.algorithm ?? "sha1",
+              digits: vault.draft.totp?.digits ?? 6,
+              period: vault.draft.totp?.period ?? 30,
+              issuer: vault.draft.totp?.issuer ?? null,
+              account: vault.draft.totp?.account || vault.draft.name,
+            }
+          : null,
     };
     try {
       const id = await call<string>("save_entry", { entry });
@@ -72,29 +80,58 @@
   }
 </script>
 
-<form class="editor" onsubmit={save}>
+<form class="editor detail" onsubmit={save}>
+  <h2>
+    {vault.draft.id ? "Edit" : "New"}
+    {vault.draft.kind === "note" ? "note" : vault.draft.kind === "file" ? "file" : "login"}
+  </h2>
+  <label>
+    Kind
+    <select bind:value={vault.draft.kind}>
+      <option value="login">Login</option>
+      <option value="note">Note</option>
+      <option value="file">File</option>
+    </select>
+  </label>
   <label>
     Name
     <input type="text" autocomplete="off" spellcheck="false" required bind:value={vault.draft.name} />
   </label>
-  <label>
-    Username
-    <input type="text" autocomplete="off" spellcheck="false" bind:value={vault.draft.username} />
-  </label>
-  <SecretInput label="Password" bind:value={vault.draft.password} />
-  <SecretInput label="Notes" bind:value={vault.draft.notes} />
-  <SecretInput label="TOTP secret" bind:value={totpSecret} />
-  <SecretInput label="Recovery codes" bind:value={recovery} />
-  <label>
-    Websites
-    <input type="text" autocomplete="off" spellcheck="false" bind:value={websites} />
-  </label>
+  {#if vault.draft.kind === "login"}
+    <label>
+      Username
+      <input type="text" autocomplete="off" spellcheck="false" bind:value={vault.draft.username} />
+    </label>
+    <SecretInput label="Password" bind:value={vault.draft.password} />
+    <label>
+      Websites
+      <input type="text" autocomplete="off" spellcheck="false" placeholder="Comma separated" bind:value={websites} />
+    </label>
+    <SecretInput label="TOTP secret" bind:value={totpSecret} />
+    <SecretInput label="Recovery codes" bind:value={recovery} />
+    <SecretInput label="Notes" bind:value={vault.draft.notes} />
+  {:else if vault.draft.kind === "note"}
+    <label>
+      Notes
+      <textarea autocomplete="off" spellcheck="false" rows="8" bind:value={vault.draft.notes}></textarea>
+    </label>
+  {:else}
+    <p class="hint">Save this item, then attach a file from its page.</p>
+    <label>
+      Description
+      <textarea autocomplete="off" spellcheck="false" rows="4" bind:value={vault.draft.notes}></textarea>
+    </label>
+  {/if}
   <label>
     Tags
-    <input type="text" autocomplete="off" spellcheck="false" bind:value={tags} />
+    <input type="text" autocomplete="off" spellcheck="false" placeholder="Comma separated" bind:value={tags} />
+  </label>
+  <label class="check">
+    <input type="checkbox" bind:checked={vault.draft.favorite} />
+    Favorite
   </label>
   <div class="actions">
-    <button type="submit">Save</button>
-    <button type="button" onclick={cancel}>Cancel</button>
+    <button type="submit" class="primary">Save</button>
+    <button type="button" class="quiet" onclick={cancel}>Cancel</button>
   </div>
 </form>

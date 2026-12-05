@@ -30,6 +30,26 @@ arboard = { version = "=3.7.0", default-features = false, features = ["wayland-d
 dbus = "=0.9.12"
 libc = "=0.2.191"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "=0.2.191"
+# Same versions already linked by Tauri. Used for the screen-lock notification,
+# the workspace sleep notification, and the capture-exclusion probe.
+objc2 = "=0.6.5"
+objc2-foundation = { version = "=0.3.2", default-features = false, features = [
+    "NSDistributedNotificationCenter",
+    "NSNotification",
+    "NSString",
+    "NSObject",
+    "NSGeometry",
+    "objc2-core-foundation",
+] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+    "NSApplication",
+    "NSWindow",
+    "NSGraphics",
+    "NSWorkspace",
+] }
+
 [lib]
 name = "vault"
 path = "src/lib.rs"

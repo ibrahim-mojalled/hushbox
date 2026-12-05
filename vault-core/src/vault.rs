@@ -24,13 +24,15 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
-use secrecy::ExposeSecret;
+use secrecy::{ExposeSecret, ExposeSecretMut, SecretBox};
 use subtle::ConstantTimeEq;
+use zeroize::Zeroizing;
 
 use crate::crypto::{
-    blob_aad, decode_recovery_key, decrypt, derive_kek, encrypt, entry_aad, generate_key_file,
-    generate_recovery_key, master_wrap_aad, random_key, random_salt, recovery_wrap_aad, unwrap_key,
-    wrap_key, CryptoError, KdfParams, Sealed, SecretKey, FORMAT_VERSION, NONCE_LEN, SALT_LEN,
+    accept_password, blob_aad, decode_recovery_key, decrypt, derive_kek, encrypt, entry_aad,
+    generate_key_file, generate_recovery_key, master_wrap_aad, random_key, random_salt,
+    recovery_last_group_matches, recovery_wrap_aad, unwrap_key, wrap_key, CryptoError, KdfParams,
+    Sealed, SecretKey, FORMAT_VERSION, KEY_LEN, NONCE_LEN, SALT_LEN,
 };
 
 /// Default number of rolling backups kept beside the vault.
@@ -79,19 +81,19 @@ pub enum VaultError {
     #[error(transparent)]
     Crypto(#[from] CryptoError),
     /// The filesystem rejected a read, write, or rename.
-    #[error("the vault file could not be read or written")]
+    #[error("the Hushbox file could not be read or written")]
     Io(#[from] io::Error),
     /// SQLite rejected a statement or the file is not a database.
-    #[error("the vault database is not usable")]
+    #[error("the Hushbox file is not usable")]
     Database(#[from] rusqlite::Error),
     /// Another process holds the lock file.
-    #[error("the vault is already open in another process")]
+    #[error("this Hushbox is already open in another process")]
     Locked,
     /// `format_version` is not a version this build can migrate.
-    #[error("this vault uses a format this version of Vault cannot open")]
+    #[error("this file uses a format this version of Hushbox cannot open")]
     UnsupportedVersion,
     /// The header or a row is the wrong shape to decrypt.
-    #[error("the vault file is damaged")]
+    #[error("the Hushbox file is damaged")]
     Corrupt,
     /// The caller asked to delete or read an id that is not stored.
     #[error("that item was not found")]
@@ -108,6 +110,34 @@ pub enum VaultError {
     /// [`Vault::delete_backups_from_before_last_rotation`] was called before a rotation.
     #[error("the data key has not been rotated in this session")]
     NoRotation,
+    /// A recovery-key confirmation was called with the wrong last group.
+    #[error("the last group does not match")]
+    Confirmation,
+    /// A recovery-key confirmation was called before a key was generated.
+    #[error("there is no recovery key waiting to be saved")]
+    NoPendingRotation,
+}
+
+/// A recovery key that has been shown and not yet written.
+///
+/// Dropping this zeroizes the key and any password copy. Nothing has been
+/// written to the vault file yet.
+enum PendingRecovery {
+    /// Same password, new data key, new recovery wrap.
+    Rotation {
+        recovery_key: SecretKey,
+        password: Zeroizing<Vec<u8>>,
+        key_file: Option<Zeroizing<Vec<u8>>>,
+    },
+    /// New password, new data key, new recovery wrap.
+    PasswordRotation {
+        recovery_key: SecretKey,
+        current: Zeroizing<Vec<u8>>,
+        new_password: Zeroizing<Vec<u8>>,
+        key_file: Option<Zeroizing<Vec<u8>>>,
+    },
+    /// New recovery wrap only. The data key stays.
+    Replacement { recovery_key: SecretKey },
 }
 
 /// An open vault. Dropping it zeroizes the data key, closes the database, and
@@ -126,6 +156,8 @@ pub struct Vault {
     /// Each stamp is stored inside that snapshot file, so the match follows a
     /// rename and does not use an inode or a Windows file index.
     pre_rotation_backups: Option<Vec<[u8; 16]>>,
+    /// Set when a new recovery key is shown, and cleared on commit or drop.
+    pending_recovery: Option<PendingRecovery>,
 }
 
 impl Vault {
@@ -191,6 +223,7 @@ impl Vault {
             conn,
             data_key,
             pre_rotation_backups: None,
+            pending_recovery: None,
         };
         vault.refresh_daily()?;
         Ok((vault, recovery_key))
@@ -401,16 +434,18 @@ impl Vault {
         })
     }
 
-    /// Change the master password, generate a new data key, and re-encrypt every row.
+    /// Generate a recovery key for a password change that also rotates the data key.
     ///
-    /// Both wraps are replaced. The returned recovery key is the only recovery
-    /// key for this vault file. Backups taken before this call still open with
-    /// the previous password and recovery key.
+    /// The current password is checked and the new password is accepted or
+    /// refused. Nothing is written. [`Self::commit_password_and_data_key_rotation`]
+    /// changes the password, rotates, and replaces both wraps after the last
+    /// group of this key has been confirmed. Locking discards the key.
     ///
     /// # Errors
     ///
-    /// Returns [`VaultError::Crypto`] when `current` does not open the vault.
-    pub fn change_password_and_rotate_data_key(
+    /// Returns [`VaultError::Crypto`] when `current` does not open the vault
+    /// or `new_password` is refused.
+    pub fn begin_password_and_data_key_rotation(
         &mut self,
         current: &[u8],
         key_file: Option<&[u8]>,
@@ -418,21 +453,100 @@ impl Vault {
     ) -> Result<SecretKey, VaultError> {
         let header = read_header(&self.conn)?;
         self.verify_password(current, key_file, &header)?;
-        let salt = random_salt()?;
-        let new_kek = derive_kek(new_password, key_file, &salt, &header.params)?;
-        self.install_rotated_data_key(&new_kek, &salt)
+        accept_password(new_password).map_err(VaultError::Crypto)?;
+        let recovery_key = generate_recovery_key()?;
+        self.pending_recovery = Some(PendingRecovery::PasswordRotation {
+            recovery_key: copy_secret_key(&recovery_key),
+            current: Zeroizing::new(current.to_vec()),
+            new_password: Zeroizing::new(new_password.to_vec()),
+            key_file: key_file.map(|bytes| Zeroizing::new(bytes.to_vec())),
+        });
+        Ok(recovery_key)
     }
 
-    /// Replace the recovery wrap and return the new recovery key.
+    /// Change the password, rotate the data key, and replace both wraps.
     ///
-    /// The data key does not change, so backups from before this call still
-    /// open with the previous recovery key.
+    /// `last_group` must be the last group from
+    /// [`Self::begin_password_and_data_key_rotation`]. A mismatch writes nothing,
+    /// so the previous password and recovery key still open the file. After a
+    /// successful commit, older snapshots can be deleted with
+    /// [`Self::delete_backups_from_before_last_rotation`].
     ///
     /// # Errors
     ///
-    /// Returns an error when the backup or the header write fails.
-    pub fn regenerate_recovery_key(&mut self) -> Result<SecretKey, VaultError> {
+    /// Returns [`VaultError::NoPendingRotation`] when this change is not waiting,
+    /// and [`VaultError::Confirmation`] when the last group does not match.
+    pub fn commit_password_and_data_key_rotation(
+        &mut self,
+        last_group: &str,
+    ) -> Result<SecretKey, VaultError> {
+        let (current, new_password, key_file, recovery_key) = match &self.pending_recovery {
+            Some(PendingRecovery::PasswordRotation {
+                recovery_key,
+                current,
+                new_password,
+                key_file,
+            }) => {
+                if !recovery_last_group_matches(recovery_key, last_group) {
+                    return Err(VaultError::Confirmation);
+                }
+                (
+                    current.clone(),
+                    new_password.clone(),
+                    key_file.clone(),
+                    copy_secret_key(recovery_key),
+                )
+            }
+            Some(_) | None => return Err(VaultError::NoPendingRotation),
+        };
+        let header = read_header(&self.conn)?;
+        let key_file_bytes = key_file.as_ref().map(|bytes| bytes.as_slice());
+        if let Err(error) = self.verify_password(&current, key_file_bytes, &header) {
+            self.pending_recovery = None;
+            return Err(error);
+        }
+        let salt = random_salt()?;
+        let kek = derive_kek(&new_password, key_file_bytes, &salt, &header.params)?;
+        let recovery_key = self.install_rotated_data_key(&kek, &salt, recovery_key)?;
+        self.pending_recovery = None;
+        Ok(recovery_key)
+    }
+
+    /// Generate a replacement recovery key and hold it. The file is not written.
+    ///
+    /// [`Self::commit_recovery_key_replacement`] writes the new wrap after the
+    /// last group is confirmed. The data key does not change. Locking discards
+    /// the key, and the previous recovery key still opens the file.
+    pub fn begin_recovery_key_replacement(&mut self) -> Result<SecretKey, VaultError> {
         let recovery_key = generate_recovery_key()?;
+        self.pending_recovery = Some(PendingRecovery::Replacement {
+            recovery_key: copy_secret_key(&recovery_key),
+        });
+        Ok(recovery_key)
+    }
+
+    /// Write the recovery wrap from [`Self::begin_recovery_key_replacement`].
+    ///
+    /// A mismatch writes nothing. Backups taken before the write still open
+    /// with the previous recovery key.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`VaultError::NoPendingRotation`] when no replacement is waiting,
+    /// and [`VaultError::Confirmation`] when the last group does not match.
+    pub fn commit_recovery_key_replacement(
+        &mut self,
+        last_group: &str,
+    ) -> Result<SecretKey, VaultError> {
+        let recovery_key = match &self.pending_recovery {
+            Some(PendingRecovery::Replacement { recovery_key }) => {
+                if !recovery_last_group_matches(recovery_key, last_group) {
+                    return Err(VaultError::Confirmation);
+                }
+                copy_secret_key(recovery_key)
+            }
+            Some(_) | None => return Err(VaultError::NoPendingRotation),
+        };
         let wrapped = wrap_key(
             &recovery_key,
             &self.data_key,
@@ -447,28 +561,77 @@ impl Vault {
             )?;
             Ok(())
         })?;
+        self.pending_recovery = None;
         Ok(recovery_key)
     }
 
-    /// Rotate the data key and replace both wraps. The password does not change.
+    /// Generate a new recovery key for a data-key rotation, and hold it.
     ///
-    /// Every entry and attachment is re-encrypted. The returned recovery key
-    /// opens this vault file. Backups from before this call still open with
-    /// the previous recovery key and the same password.
+    /// The password is checked. The key is not written. No snapshot is taken
+    /// and no row is re-encrypted. [`Self::commit_recovery_key_rotation`]
+    /// does that work after the last group of this key has been confirmed.
+    /// Locking or dropping the vault discards the key.
     ///
     /// # Errors
     ///
     /// Returns [`VaultError::Crypto`] when `current` does not open the vault.
-    pub fn regenerate_recovery_key_and_rotate_data_key(
+    pub fn begin_recovery_key_rotation(
         &mut self,
         current: &[u8],
         key_file: Option<&[u8]>,
     ) -> Result<SecretKey, VaultError> {
         let header = read_header(&self.conn)?;
         self.verify_password(current, key_file, &header)?;
+        let recovery_key = generate_recovery_key()?;
+        self.pending_recovery = Some(PendingRecovery::Rotation {
+            recovery_key: copy_secret_key(&recovery_key),
+            password: Zeroizing::new(current.to_vec()),
+            key_file: key_file.map(|bytes| Zeroizing::new(bytes.to_vec())),
+        });
+        Ok(recovery_key)
+    }
+
+    /// Snapshot, rotate, re-encrypt, and replace both wraps.
+    ///
+    /// `last_group` must be the last group of the key from
+    /// [`Self::begin_recovery_key_rotation`]. A mismatch writes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`VaultError::NoPendingRotation`] when this rotation is not
+    /// waiting, and [`VaultError::Confirmation`] when the last group does not match.
+    pub fn commit_recovery_key_rotation(
+        &mut self,
+        last_group: &str,
+    ) -> Result<SecretKey, VaultError> {
+        let (password, key_file, recovery_key) = match &self.pending_recovery {
+            Some(PendingRecovery::Rotation {
+                recovery_key,
+                password,
+                key_file,
+            }) => {
+                if !recovery_last_group_matches(recovery_key, last_group) {
+                    return Err(VaultError::Confirmation);
+                }
+                (
+                    password.clone(),
+                    key_file.clone(),
+                    copy_secret_key(recovery_key),
+                )
+            }
+            Some(_) | None => return Err(VaultError::NoPendingRotation),
+        };
+        let header = read_header(&self.conn)?;
+        let key_file_bytes = key_file.as_ref().map(|bytes| bytes.as_slice());
+        if let Err(error) = self.verify_password(&password, key_file_bytes, &header) {
+            self.pending_recovery = None;
+            return Err(error);
+        }
         let salt = random_salt()?;
-        let kek = derive_kek(current, key_file, &salt, &header.params)?;
-        self.install_rotated_data_key(&kek, &salt)
+        let kek = derive_kek(&password, key_file_bytes, &salt, &header.params)?;
+        let recovery_key = self.install_rotated_data_key(&kek, &salt, recovery_key)?;
+        self.pending_recovery = None;
+        Ok(recovery_key)
     }
 
     /// Close the vault and zeroize the data key.
@@ -512,6 +675,7 @@ impl Vault {
             conn: self_open.conn,
             data_key,
             pre_rotation_backups: None,
+            pending_recovery: None,
         };
         vault.refresh_daily()?;
         Ok(vault)
@@ -577,11 +741,11 @@ impl Vault {
         &mut self,
         kek: &SecretKey,
         salt: &[u8; SALT_LEN],
+        recovery_key: SecretKey,
     ) -> Result<SecretKey, VaultError> {
         let entries = self.load_entries()?;
         let blobs = self.load_blobs()?;
         let new_key = random_key()?;
-        let recovery_key = generate_recovery_key()?;
         let master = wrap_key(kek, &new_key, &master_wrap_aad(FORMAT_VERSION))?;
         let recovery = wrap_key(&recovery_key, &new_key, &recovery_wrap_aad(FORMAT_VERSION))?;
         let mut entry_rows = Vec::with_capacity(entries.len());
@@ -980,7 +1144,7 @@ fn lock_exclusive(vault: &Path) -> Result<File, VaultError> {
 fn sibling(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path
         .file_name()
-        .unwrap_or_else(|| std::ffi::OsStr::new("vault"))
+        .unwrap_or_else(|| std::ffi::OsStr::new("hushbox"))
         .to_os_string();
     name.push(suffix);
     path.with_file_name(name)
@@ -1056,6 +1220,13 @@ fn prune_daily_snapshots(vault: &Path) -> Result<(), VaultError> {
         }
     }
     Ok(())
+}
+
+fn copy_secret_key(key: &SecretKey) -> SecretKey {
+    let mut copy = SecretBox::<[u8; KEY_LEN]>::default();
+    copy.expose_secret_mut()
+        .copy_from_slice(key.expose_secret());
+    copy
 }
 
 fn confirm_rotation(
@@ -1363,7 +1534,7 @@ impl Drop for RemoveFile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::crypto::{encode_recovery_key, CryptoError};
+    use crate::crypto::{encode_recovery_key, recovery_last_group, CryptoError};
     use std::time::{Duration, UNIX_EPOCH};
 
     struct TmpDir(PathBuf);
@@ -1402,6 +1573,27 @@ mod tests {
         use sha2::Digest;
         let bytes = fs::read(path).expect("read");
         sha2::Sha256::digest(bytes).to_vec()
+    }
+
+    /// Name and hash of every file in `dir`, so a test can see any write.
+    fn directory_snapshot(dir: &Path) -> Vec<(String, Vec<u8>)> {
+        let mut paths = fs::read_dir(dir)
+            .expect("dir")
+            .map(|entry| entry.expect("entry").path())
+            .collect::<Vec<_>>();
+        paths.sort();
+        paths
+            .into_iter()
+            .map(|path| {
+                (
+                    path.file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned(),
+                    file_hash(&path),
+                )
+            })
+            .collect()
     }
 
     #[test]
@@ -1605,7 +1797,13 @@ mod tests {
                 b"replacement-password",
             )
             .expect("change");
-        let replacement = vault.regenerate_recovery_key().expect("new recovery");
+        let replacement = vault
+            .begin_recovery_key_replacement()
+            .expect("new recovery");
+        let group = recovery_last_group(&replacement);
+        vault
+            .commit_recovery_key_replacement(group.expose_secret())
+            .expect("save recovery");
         let old_text = encode_recovery_key(&recovery);
         let new_text = encode_recovery_key(&replacement);
         vault.lock();
@@ -1806,7 +2004,15 @@ mod tests {
             .put_entry(&entry_id, b"still-in-the-backup", 1)
             .expect("entry");
         let new_recovery = vault
-            .change_password_and_rotate_data_key(b"old-password-value", None, b"new-password-value")
+            .begin_password_and_data_key_rotation(
+                b"old-password-value",
+                None,
+                b"new-password-value",
+            )
+            .expect("new recovery");
+        let group = recovery_last_group(&new_recovery);
+        vault
+            .commit_password_and_data_key_rotation(group.expose_secret())
             .expect("rotate");
         vault.lock();
 
@@ -1860,6 +2066,261 @@ mod tests {
     }
 
     #[test]
+    fn recovery_rotation_confirms_the_last_group_before_writing() {
+        let Some(params) = params_if_allowed() else {
+            return;
+        };
+        let dir = TmpDir::new();
+        let path = dir.join("vault.db");
+        let entry_id = [13u8; 16];
+        let (mut vault, recovery) =
+            Vault::create(&path, b"same-password-value", None, &params, 3).expect("create");
+        vault
+            .put_entry(&entry_id, b"rotated-row", 2)
+            .expect("entry");
+        let before = directory_snapshot(path.parent().expect("parent"));
+
+        let missing = vault
+            .commit_recovery_key_rotation("AAAA")
+            .expect_err("nothing is waiting");
+        assert!(matches!(missing, VaultError::NoPendingRotation));
+        assert_eq!(
+            directory_snapshot(path.parent().expect("parent")),
+            before,
+            "a commit with no pending key must not write"
+        );
+
+        let new_recovery = vault
+            .begin_recovery_key_rotation(b"same-password-value", None)
+            .expect("generate");
+        assert_eq!(
+            directory_snapshot(path.parent().expect("parent")),
+            before,
+            "generating the recovery key must not write"
+        );
+
+        let last_group = recovery_last_group(&new_recovery);
+        let mut wrong = last_group.expose_secret().to_string();
+        let flipped = if wrong.starts_with('A') { 'B' } else { 'A' };
+        wrong.replace_range(..1, &flipped.to_string());
+        let rejected = vault
+            .commit_recovery_key_rotation(&wrong)
+            .expect_err("wrong group");
+        assert!(matches!(rejected, VaultError::Confirmation));
+        assert_eq!(
+            directory_snapshot(path.parent().expect("parent")),
+            before,
+            "a wrong last group must not write"
+        );
+
+        vault
+            .commit_recovery_key_rotation(last_group.expose_secret())
+            .expect("confirmed");
+        assert_ne!(
+            directory_snapshot(path.parent().expect("parent")),
+            before,
+            "confirmation is what starts the write"
+        );
+        vault.lock();
+
+        assert!(matches!(
+            Vault::open_with_recovery(&path, encode_recovery_key(&recovery).expose_secret(), 3),
+            Err(VaultError::Crypto(CryptoError::Authentication))
+        ));
+        Vault::open_with_recovery(&path, encode_recovery_key(&new_recovery).expose_secret(), 3)
+            .expect("confirmed key opens the file");
+    }
+
+    #[test]
+    fn password_rotation_confirms_the_last_group_before_writing() {
+        let Some(params) = params_if_allowed() else {
+            return;
+        };
+        let dir = TmpDir::new();
+        let path = dir.join("vault.db");
+        let entry_id = [14u8; 16];
+        let (mut vault, recovery) =
+            Vault::create(&path, b"old-password-value", None, &params, 3).expect("create");
+        vault
+            .put_entry(&entry_id, b"password-row", 2)
+            .expect("entry");
+        let before = directory_snapshot(path.parent().expect("parent"));
+
+        let missing = vault
+            .commit_password_and_data_key_rotation("AAAA")
+            .expect_err("nothing is waiting");
+        assert!(matches!(missing, VaultError::NoPendingRotation));
+        assert_eq!(directory_snapshot(path.parent().expect("parent")), before);
+
+        let new_recovery = vault
+            .begin_password_and_data_key_rotation(
+                b"old-password-value",
+                None,
+                b"new-password-value",
+            )
+            .expect("generate");
+        assert_eq!(
+            directory_snapshot(path.parent().expect("parent")),
+            before,
+            "generating the recovery key must not write"
+        );
+        let last_group = recovery_last_group(&new_recovery);
+        let mut wrong = last_group.expose_secret().to_string();
+        let flipped = if wrong.starts_with('A') { 'B' } else { 'A' };
+        wrong.replace_range(..1, &flipped.to_string());
+        let rejected = vault
+            .commit_password_and_data_key_rotation(&wrong)
+            .expect_err("wrong group");
+        assert!(matches!(rejected, VaultError::Confirmation));
+        assert!(matches!(
+            vault.delete_backups_from_before_last_rotation(),
+            Err(VaultError::NoRotation)
+        ));
+        assert_eq!(
+            directory_snapshot(path.parent().expect("parent")),
+            before,
+            "a wrong last group must not write"
+        );
+        vault.lock();
+
+        let vault = Vault::open(&path, b"old-password-value", None, 3).expect("still old");
+        assert_eq!(
+            vault.get_entry(&entry_id).expect("row").expose_secret(),
+            b"password-row"
+        );
+        vault.lock();
+        Vault::open_with_recovery(&path, encode_recovery_key(&recovery).expose_secret(), 3)
+            .expect("old recovery still opens")
+            .lock();
+
+        let mut vault = Vault::open(&path, b"old-password-value", None, 3).expect("reopen");
+        assert_eq!(directory_snapshot(path.parent().expect("parent")), before);
+        let new_recovery = vault
+            .begin_password_and_data_key_rotation(
+                b"old-password-value",
+                None,
+                b"new-password-value",
+            )
+            .expect("generate again");
+        let last_group = recovery_last_group(&new_recovery);
+        vault
+            .commit_password_and_data_key_rotation(last_group.expose_secret())
+            .expect("confirmed");
+        assert_ne!(
+            directory_snapshot(path.parent().expect("parent")),
+            before,
+            "confirmation is what starts the write"
+        );
+        assert!(
+            vault
+                .delete_backups_from_before_last_rotation()
+                .expect("cleanup is offered only after commit")
+                >= 1
+        );
+        vault.lock();
+
+        assert!(matches!(
+            Vault::open(&path, b"old-password-value", None, 3),
+            Err(VaultError::Crypto(CryptoError::Authentication))
+        ));
+        let current = Vault::open(&path, b"new-password-value", None, 3).expect("new password");
+        assert_eq!(
+            current.get_entry(&entry_id).expect("row").expose_secret(),
+            b"password-row"
+        );
+        drop(current);
+        assert!(matches!(
+            Vault::open_with_recovery(&path, encode_recovery_key(&recovery).expose_secret(), 3),
+            Err(VaultError::Crypto(CryptoError::Authentication))
+        ));
+        Vault::open_with_recovery(&path, encode_recovery_key(&new_recovery).expose_secret(), 3)
+            .expect("confirmed key opens the file");
+    }
+
+    #[test]
+    fn recovery_replacement_confirms_the_last_group_before_writing() {
+        let Some(params) = params_if_allowed() else {
+            return;
+        };
+        let dir = TmpDir::new();
+        let path = dir.join("vault.db");
+        let entry_id = [15u8; 16];
+        let (mut vault, recovery) =
+            Vault::create(&path, b"same-password-value", None, &params, 3).expect("create");
+        vault
+            .put_entry(&entry_id, b"replacement-row", 2)
+            .expect("entry");
+        let before = directory_snapshot(path.parent().expect("parent"));
+
+        let missing = vault
+            .commit_recovery_key_replacement("AAAA")
+            .expect_err("nothing is waiting");
+        assert!(matches!(missing, VaultError::NoPendingRotation));
+        assert_eq!(directory_snapshot(path.parent().expect("parent")), before);
+
+        let new_recovery = vault.begin_recovery_key_replacement().expect("generate");
+        assert_eq!(
+            directory_snapshot(path.parent().expect("parent")),
+            before,
+            "generating the recovery key must not write"
+        );
+        let last_group = recovery_last_group(&new_recovery);
+        let mut wrong = last_group.expose_secret().to_string();
+        let flipped = if wrong.starts_with('A') { 'B' } else { 'A' };
+        wrong.replace_range(..1, &flipped.to_string());
+        let rejected = vault
+            .commit_recovery_key_replacement(&wrong)
+            .expect_err("wrong group");
+        assert!(matches!(rejected, VaultError::Confirmation));
+        assert_eq!(
+            directory_snapshot(path.parent().expect("parent")),
+            before,
+            "a wrong last group must not write"
+        );
+        vault.lock();
+
+        Vault::open(&path, b"same-password-value", None, 3)
+            .expect("password unchanged")
+            .lock();
+        Vault::open_with_recovery(&path, encode_recovery_key(&recovery).expose_secret(), 3)
+            .expect("old recovery still opens")
+            .lock();
+
+        let mut vault = Vault::open(&path, b"same-password-value", None, 3).expect("reopen");
+        assert_eq!(directory_snapshot(path.parent().expect("parent")), before);
+        let new_recovery = vault
+            .begin_recovery_key_replacement()
+            .expect("generate again");
+        let last_group = recovery_last_group(&new_recovery);
+        vault
+            .commit_recovery_key_replacement(last_group.expose_secret())
+            .expect("confirmed");
+        assert_ne!(
+            directory_snapshot(path.parent().expect("parent")),
+            before,
+            "confirmation is what starts the write"
+        );
+        assert!(matches!(
+            vault.delete_backups_from_before_last_rotation(),
+            Err(VaultError::NoRotation)
+        ));
+        vault.lock();
+
+        let current = Vault::open(&path, b"same-password-value", None, 3).expect("password");
+        assert_eq!(
+            current.get_entry(&entry_id).expect("row").expose_secret(),
+            b"replacement-row"
+        );
+        drop(current);
+        assert!(matches!(
+            Vault::open_with_recovery(&path, encode_recovery_key(&recovery).expose_secret(), 3),
+            Err(VaultError::Crypto(CryptoError::Authentication))
+        ));
+        Vault::open_with_recovery(&path, encode_recovery_key(&new_recovery).expose_secret(), 3)
+            .expect("confirmed key opens the file");
+    }
+
+    #[test]
     fn recovery_rotation_keeps_the_password_and_retires_the_old_key() {
         let Some(params) = params_if_allowed() else {
             return;
@@ -1873,7 +2334,11 @@ mod tests {
             .put_entry(&entry_id, b"rotated-row", 2)
             .expect("entry");
         let new_recovery = vault
-            .regenerate_recovery_key_and_rotate_data_key(b"same-password-value", None)
+            .begin_recovery_key_rotation(b"same-password-value", None)
+            .expect("new recovery");
+        let last_group = recovery_last_group(&new_recovery);
+        vault
+            .commit_recovery_key_rotation(last_group.expose_secret())
             .expect("rotate recovery");
         vault.lock();
 
@@ -1958,13 +2423,17 @@ mod tests {
         let (mut vault, _) =
             Vault::create(&path, b"old-password-value", None, &params, 1).expect("create");
         vault.put_entry(&entry_id, b"kept", 1).expect("entry");
-        fail_next_rotation_verify();
-        assert!(matches!(
-            vault.change_password_and_rotate_data_key(
+        let pending = vault
+            .begin_password_and_data_key_rotation(
                 b"old-password-value",
                 None,
-                b"new-password-value"
-            ),
+                b"new-password-value",
+            )
+            .expect("begin");
+        fail_next_rotation_verify();
+        let group = recovery_last_group(&pending);
+        assert!(matches!(
+            vault.commit_password_and_data_key_rotation(group.expose_secret()),
             Err(VaultError::Corrupt)
         ));
         assert_eq!(
@@ -1994,8 +2463,16 @@ mod tests {
         vault
             .put_entry(&first, b"before-rotation", 1)
             .expect("entry");
+        let pending = vault
+            .begin_password_and_data_key_rotation(
+                b"old-password-value",
+                None,
+                b"new-password-value",
+            )
+            .expect("begin");
+        let group = recovery_last_group(&pending);
         vault
-            .change_password_and_rotate_data_key(b"old-password-value", None, b"new-password-value")
+            .commit_password_and_data_key_rotation(group.expose_secret())
             .expect("rotate");
         vault
             .put_entry(&second, b"after-rotation", 2)
