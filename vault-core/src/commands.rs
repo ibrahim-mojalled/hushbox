@@ -519,13 +519,12 @@ mod tests {
         fn new() -> Self {
             let mut name = std::env::temp_dir();
             let nonce = crate::crypto::random_key().expect("nonce");
-            name.push(format!(
-                "vault-cmd-{}-{}",
-                std::process::id(),
-                nonce.expose_secret()[0]
-            ));
-            let _ = fs::remove_dir_all(&name);
-            fs::create_dir_all(&name).expect("dir");
+            let mut dir_name = String::from("vault-cmd-");
+            for byte in nonce.expose_secret() {
+                dir_name.push_str(&format!("{byte:02x}"));
+            }
+            name.push(dir_name);
+            fs::create_dir(&name).expect("dir");
             Self(name)
         }
         fn join(&self, name: &str) -> PathBuf {

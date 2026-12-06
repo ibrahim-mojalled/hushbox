@@ -5,7 +5,7 @@
 //! directory afterwards. Write and read mode keep the directory the caller
 //! named, and both refuse the app-data folders.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -936,7 +936,11 @@ fn rename_line(rows: &mut Vec<Row>, dir: &Path) {
     let temporary = dir.join("rename-probe.tmp");
     let renamed = (|| -> Result<(), ()> {
         fs::write(&temporary, b"probe").map_err(|_| ())?;
-        File::open(&temporary)
+        // A read-only handle cannot be flushed on Windows.
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&temporary)
             .and_then(|file| file.sync_all())
             .map_err(|_| ())?;
         fs::rename(&temporary, &destination).map_err(|_| ())?;

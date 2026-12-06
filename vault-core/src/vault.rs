@@ -1468,7 +1468,13 @@ fn close_conn(conn: Connection) -> Result<(), VaultError> {
 }
 
 fn sync_path(path: &Path) -> Result<(), VaultError> {
-    File::open(path)?.sync_all()?;
+    // `File::open` is read-only. Windows `FlushFileBuffers` rejects that handle,
+    // so the flush is opened for write. The call does not change the bytes.
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)?
+        .sync_all()?;
     sync_containing_dir(path)
 }
 
