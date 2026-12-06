@@ -143,12 +143,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          notes=$(cat <<'EOF'
-Unsigned installers unless the signing secrets listed in README.md are set.
-Verify SHA256SUMS and the build provenance attestation.
-Installing this build does not rewrite an existing .hushbox file.
-EOF
-)
+          notes=$(printf '%s\n' \
+            'Unsigned installers unless the signing secrets listed in README.md are set.' \
+            'Verify SHA256SUMS and the build provenance attestation.' \
+            'Installing this build does not rewrite an existing .hushbox file.')
           # Ubuntu, Windows, and macOS publish the same draft. One creates it;
           # the others upload. A create that loses the race retries as an upload.
           ok=0
