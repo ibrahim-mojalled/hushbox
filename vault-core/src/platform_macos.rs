@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
-use objc2::{define_class, msg_send, sel, ClassType, MainThreadMarker};
+use objc2::{define_class, msg_send, sel, ClassType, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSWindow,
     NSWindowSharingType, NSWindowStyleMask, NSWorkspace, NSWorkspaceWillSleepNotification,
@@ -87,8 +87,10 @@ pub(super) fn install(on_lock: impl Fn() + Send + Sync + 'static) {
 
 /// Register both notifications and then remove them.
 pub(super) fn probe() -> (CheckState, CheckState) {
+    // `cargo test` calls this off the main thread. That is not a refused
+    // subscription. The clock jump still covers lock and sleep.
     if MainThreadMarker::new().is_none() {
-        return (CheckState::Failed, CheckState::Failed);
+        return (CheckState::Fallback, CheckState::Fallback);
     }
     match subscribe(true) {
         Ok(()) => (CheckState::Active, CheckState::Active),
@@ -146,16 +148,19 @@ fn observer() -> Result<&'static Retained<HushboxLockObserver>, ()> {
 }
 
 /// Create a borderless window, set sharing to none, and read the value back.
-pub(super) fn probe_content_protection() -> bool {
+///
+/// A caller that is not on the main thread gets [`CheckState::Unavailable`].
+/// AppKit only allows this allocation there, and a unit test is not.
+pub(super) fn probe_content_protection() -> CheckState {
     let Some(marker) = MainThreadMarker::new() else {
-        return false;
+        return CheckState::Unavailable;
     };
     let app = NSApplication::sharedApplication(marker);
     let _ = app.setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
     let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1.0, 1.0));
     let window = unsafe {
         NSWindow::initWithContentRect_styleMask_backing_defer(
-            NSWindow::alloc(),
+            NSWindow::alloc(marker),
             rect,
             NSWindowStyleMask::Borderless,
             NSBackingStoreType::Buffered,
@@ -163,5 +168,9 @@ pub(super) fn probe_content_protection() -> bool {
         )
     };
     window.setSharingType(NSWindowSharingType::None);
-    window.sharingType() == NSWindowSharingType::None
+    if window.sharingType() == NSWindowSharingType::None {
+        CheckState::Active
+    } else {
+        CheckState::Failed
+    }
 }

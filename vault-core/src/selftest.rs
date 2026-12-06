@@ -988,6 +988,7 @@ fn temporary_probe_dir() -> Result<PathBuf, ()> {
 
 fn forbidden_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if let Some(home) = home_dir() {
         #[cfg(target_os = "linux")]
         {
@@ -1017,12 +1018,14 @@ fn crate_id() -> &'static str {
     "com.hushbox.vault"
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)
 }
 
+#[cfg(target_os = "linux")]
 fn xdg_dir(var: &str, home: &Path, fallback: &str) -> PathBuf {
     std::env::var_os(var)
         .map(PathBuf::from)

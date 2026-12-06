@@ -25,6 +25,11 @@ jobs:
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         with:
           tool: cargo-deny,cargo-audit
+      # The default feature embeds frontendDist. cargo test and clippy both
+      # compile that binary, so the Vite build has to exist first.
+      - name: Frontend
+        working-directory: vault-app
+        run: npm ci && npm test && npm run build && npm audit
       - name: Test
         run: cargo test --workspace -- --test-threads=8
       - name: Clippy
@@ -35,9 +40,6 @@ jobs:
         run: cargo deny --manifest-path vault-app/src-tauri/Cargo.toml --config vault-app/src-tauri/deny.toml check
       - name: Audit
         run: cargo audit
-      - name: Frontend
-        working-directory: vault-app
-        run: npm ci && npm test && npm audit
 
   install:
     needs: check

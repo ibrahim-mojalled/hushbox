@@ -7,7 +7,9 @@
 #![allow(unsafe_code)]
 
 use std::sync::atomic::{AtomicU8, Ordering};
+#[cfg(target_os = "linux")]
 use std::sync::Arc;
+#[cfg(target_os = "linux")]
 use std::time::Duration;
 
 #[cfg(target_os = "macos")]
@@ -486,16 +488,15 @@ pub fn probe_content_protection() -> CheckState {
         return CheckState::Unavailable;
     }
     #[cfg(windows)]
-    let ok = windows::probe_content_protection();
-    #[cfg(target_os = "macos")]
-    let ok = macos::probe_content_protection();
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let ok = false;
-    let state = if ok {
+    let state = if windows::probe_content_protection() {
         CheckState::Active
     } else {
         CheckState::Failed
     };
+    #[cfg(target_os = "macos")]
+    let state = macos::probe_content_protection();
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let state = CheckState::Failed;
     store(&CONTENT_PROTECTION, state);
     state
 }
