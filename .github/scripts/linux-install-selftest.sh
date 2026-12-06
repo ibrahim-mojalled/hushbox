@@ -162,8 +162,10 @@ fi
 sudo apt-get remove -y hushbox
 test -f "$marker_dir/ci-marker"
 test -f "$upgrade/selftest.hushbox"
+# This shell ran hushbox, so bash remembers /usr/bin/hushbox until the hash is cleared.
+hash -r
 if command -v hushbox >/dev/null; then
-  echo "hushbox is still on PATH after uninstall"
+  echo "hushbox is still on PATH after uninstall: $(command -v hushbox)"
   exit 1
 fi
 echo "linux install selftest passed"

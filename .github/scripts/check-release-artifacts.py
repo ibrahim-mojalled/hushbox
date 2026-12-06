@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 
@@ -157,21 +158,129 @@ def check_deb(path: pathlib.Path) -> None:
         fail(f"{path} does not bundle LICENSE.txt and THIRD_PARTY_LICENSES.txt")
 
 
-def check_notices_present() -> None:
-    names = {"LICENSE.txt", "THIRD_PARTY_LICENSES.txt"}
+NOTICE_NAMES = {"LICENSE.txt", "THIRD_PARTY_LICENSES.txt"}
+
+
+def notice_names_under(root: pathlib.Path, *, packaged: bool = False) -> set[str]:
     found = set()
+    if not root.is_dir():
+        return found
+    for item in root.rglob("*"):
+        if not item.is_file() or item.name not in NOTICE_NAMES:
+            continue
+        parts = set(item.parts)
+        if packaged or "resources" in parts or "Resources" in parts or "bundle" in parts:
+            found.add(item.name)
+    return found
+
+
+def seven_zip() -> str | None:
+    found = shutil.which("7z") or shutil.which("7z.exe")
+    if found:
+        return found
+    candidate = pathlib.Path(r"C:\Program Files\7-Zip\7z.exe")
+    if candidate.is_file():
+        return str(candidate)
+    return None
+
+
+def notice_names_in_7z(archive: pathlib.Path) -> set[str]:
+    tool = seven_zip()
+    if tool is None:
+        fail(f"7-Zip is required to read {archive.name}")
+    try:
+        listing = subprocess.check_output(
+            [tool, "l", str(archive)],
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
+        )
+    except subprocess.CalledProcessError as error:
+        fail(f"could not list {archive}: {error.output or error}")
+    return {name for name in NOTICE_NAMES if name in listing}
+
+
+def notice_names_in_msi(msi: pathlib.Path) -> set[str]:
+    import tempfile
+
+    dest = pathlib.Path(tempfile.mkdtemp(prefix="hushbox-msi-check-"))
+    try:
+        subprocess.check_call(
+            ["msiexec", "/a", str(msi), "/qn", f"TARGETDIR={dest}\\"],
+            stdout=subprocess.DEVNULL,
+        )
+        return notice_names_under(dest, packaged=True)
+    except (OSError, subprocess.CalledProcessError) as error:
+        fail(f"could not read {msi}: {error}")
+    finally:
+        shutil.rmtree(dest, ignore_errors=True)
+    return set()
+
+
+def notice_names_in_dmg(dmg: pathlib.Path) -> set[str]:
+    import tempfile
+
+    mount = pathlib.Path(tempfile.mkdtemp(prefix="hushbox-dmg-check-"))
+    attached = False
+    try:
+        subprocess.check_call(
+            [
+                "hdiutil",
+                "attach",
+                str(dmg),
+                "-nobrowse",
+                "-readonly",
+                "-mountpoint",
+                str(mount),
+            ],
+            stdout=subprocess.DEVNULL,
+        )
+        attached = True
+        return notice_names_under(mount)
+    except (OSError, subprocess.CalledProcessError) as error:
+        fail(f"could not read {dmg}: {error}")
+    finally:
+        if attached:
+            subprocess.call(
+                ["hdiutil", "detach", str(mount)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        try:
+            mount.rmdir()
+        except OSError:
+            pass
+    return set()
+
+
+def require_notices(found: set[str], label: str) -> None:
+    if found != NOTICE_NAMES:
+        missing = ", ".join(sorted(NOTICE_NAMES - found))
+        fail(f"{label} is missing {missing}")
+
+
+def check_notices_present() -> None:
+    found: set[str] = set()
     for root in binaries_roots():
-        for pattern in (
-            "release/resources/*",
-            "*/release/resources/*",
-            "**/bundle/**/LICENSE.txt",
-            "**/bundle/**/THIRD_PARTY_LICENSES.txt",
-        ):
-            for item in root.glob(pattern):
-                if item.is_file() and item.name in names:
-                    found.add(item.name)
-    if found != names:
-        missing = ", ".join(sorted(names - found))
+        found |= notice_names_under(root)
+    if found == NOTICE_NAMES:
+        return
+    # dmg, NSIS, and MSI builds do not leave the license files next to the
+    # installer. Each package has to contain them.
+    packaged = False
+    for installer in installers():
+        suffix = installer.suffix.lower()
+        if suffix == ".dmg":
+            packaged = True
+            require_notices(notice_names_in_dmg(installer), installer.name)
+        elif suffix == ".exe":
+            packaged = True
+            require_notices(notice_names_in_7z(installer), installer.name)
+        elif suffix == ".msi":
+            packaged = True
+            require_notices(notice_names_in_msi(installer), installer.name)
+    if not packaged:
+        missing = ", ".join(sorted(NOTICE_NAMES - found))
         fail(f"the built output is missing {missing}")
 
 
