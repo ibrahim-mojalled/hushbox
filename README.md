@@ -163,12 +163,12 @@ Install the Tauri CLI at the same 2.13 release as the `tauri` crate. `--locked` 
 cargo install tauri-cli --version 2.13.0 --locked
 ```
 
-On each operating system, pass only the bundles that host can build:
+On each operating system, run this from `vault-app/src-tauri` and pass only the bundles that host can build:
 
 ```bash
-cargo tauri build --manifest-path vault-app/src-tauri/Cargo.toml --bundles deb,appimage
-cargo tauri build --manifest-path vault-app/src-tauri/Cargo.toml --bundles nsis,msi
-cargo tauri build --manifest-path vault-app/src-tauri/Cargo.toml --target universal-apple-darwin --bundles dmg
+cargo tauri build --bundles deb,appimage
+cargo tauri build --bundles nsis,msi
+cargo tauri build --target universal-apple-darwin --bundles dmg
 ```
 
 The universal macOS command needs both `aarch64-apple-darwin` and `x86_64-apple-darwin` installed with rustup. Linux bundles land in `target/release/bundle/deb` and `target/release/bundle/appimage`. Windows bundles land in `target\release\bundle\nsis` and `target\release\bundle\msi`. The `.dmg` lands under `target/universal-apple-darwin/release/bundle/dmg`.

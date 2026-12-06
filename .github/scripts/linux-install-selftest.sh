@@ -6,8 +6,11 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 
-mapfile -t debs < <(find vault-app/src-tauri/target -type f -path '*/bundle/deb/*.deb' | sort)
-mapfile -t images < <(find vault-app/src-tauri/target -type f -path '*/bundle/appimage/*.AppImage' | sort)
+bundle_roots=()
+[[ -d target ]] && bundle_roots+=(target)
+[[ -d vault-app/src-tauri/target ]] && bundle_roots+=(vault-app/src-tauri/target)
+mapfile -t debs < <(find "${bundle_roots[@]}" -type f -path '*/bundle/deb/*.deb' | sort)
+mapfile -t images < <(find "${bundle_roots[@]}" -type f -path '*/bundle/appimage/*.AppImage' | sort)
 if ((${#debs[@]} == 0 || ${#images[@]} == 0)); then
   echo "deb and AppImage were not both built"
   exit 1

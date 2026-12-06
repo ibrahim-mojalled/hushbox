@@ -6,7 +6,10 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 
-dmg=$(find vault-app/src-tauri/target -type f -path '*/bundle/dmg/*.dmg' | head -n 1)
+bundle_roots=()
+[[ -d target ]] && bundle_roots+=(target)
+[[ -d vault-app/src-tauri/target ]] && bundle_roots+=(vault-app/src-tauri/target)
+dmg=$(find "${bundle_roots[@]}" -type f -path '*/bundle/dmg/*.dmg' | head -n 1)
 if [[ -z ${dmg:-} ]]; then
   echo "dmg was not built"
   exit 1

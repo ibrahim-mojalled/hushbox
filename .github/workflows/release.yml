@@ -128,7 +128,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p release-assets
-          find vault-app/src-tauri/target -type f -path '*/bundle/*' \
+          find target vault-app/src-tauri/target -type f -path '*/bundle/*' \
             \( -name '*.deb' -o -name '*.AppImage' -o -name '*.msi' -o -name '*.exe' -o -name '*.dmg' -o -name '*.tar.gz' \) \
             ! -name '*.sig' -exec cp {} release-assets/ \;
           find release-assets -type f | grep -q .
@@ -204,9 +204,10 @@ jobs:
       - name: Install tauri-cli 2.13.0
         run: cargo install tauri-cli --version 2.13.0 --locked
       - name: Package
+        working-directory: vault-app/src-tauri
         env:
           TAURI_BUNDLER_DMG_IGNORE_CI: "false"
-        run: cargo tauri build --manifest-path vault-app/src-tauri/Cargo.toml --bundles ${{ matrix.bundles }}
+        run: cargo tauri build --bundles ${{ matrix.bundles }}
       - name: Check the installer for source maps and devtools
         shell: bash
         run: python3 .github/scripts/check-release-artifacts.py || python .github/scripts/check-release-artifacts.py

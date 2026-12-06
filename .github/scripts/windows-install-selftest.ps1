@@ -4,10 +4,13 @@ $ErrorActionPreference = "Stop"
 Set-Location (Resolve-Path (Join-Path $PSScriptRoot "..\..\")).Path
 
 function Find-Bundle([string]$kind, [string]$pattern) {
-  $found = Get-ChildItem -Path "vault-app\src-tauri\target" -Recurse -File -Filter $pattern |
-    Where-Object { $_.FullName -match [regex]::Escape("\bundle\$kind\") }
+  $roots = @("target", "vault-app\src-tauri\target") | Where-Object { Test-Path $_ }
+  $found = foreach ($root in $roots) {
+    Get-ChildItem -Path $root -Recurse -File -Filter $pattern |
+      Where-Object { $_.FullName -match [regex]::Escape("\bundle\$kind\") }
+  }
   if (-not $found) { throw "no $kind installer" }
-  return $found[0].FullName
+  return @($found)[0].FullName
 }
 
 function Assert-NoSecret([string]$path) {
