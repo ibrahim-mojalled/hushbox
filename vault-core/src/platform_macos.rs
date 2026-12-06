@@ -63,9 +63,8 @@ pub(super) fn install(on_lock: impl Fn() + Send + Sync + 'static) {
     if LOCK_HOOK
         .lock()
         .ok()
-        .and_then(|mut guard| {
+        .map(|mut guard| {
             *guard = Some(Arc::new(on_lock));
-            Some(())
         })
         .is_none()
     {

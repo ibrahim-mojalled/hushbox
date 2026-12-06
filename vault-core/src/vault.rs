@@ -1577,8 +1577,19 @@ mod tests {
 
     fn file_hash(path: &Path) -> Vec<u8> {
         use sha2::Digest;
-        let bytes = fs::read(path).expect("read");
-        sha2::Sha256::digest(bytes).to_vec()
+        match fs::read(path) {
+            Ok(bytes) => sha2::Sha256::digest(bytes).to_vec(),
+            // Windows will not read a byte range this process has locked.
+            // The lock file stays empty and is not rewritten by a commit.
+            Err(_) if file_name_ends_with(path, ".lock") => Vec::new(),
+            Err(error) => panic!("read {}: {error}", path.display()),
+        }
+    }
+
+    fn file_name_ends_with(path: &Path, suffix: &str) -> bool {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.ends_with(suffix))
     }
 
     /// Name and hash of every file in `dir`, so a test can see any write.
