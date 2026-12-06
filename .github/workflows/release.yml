@@ -42,6 +42,11 @@ jobs:
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         with:
           tool: cargo-deny,cargo-audit
+      # The default feature embeds frontendDist. cargo test and clippy both
+      # compile that binary, so the Vite build has to exist first.
+      - name: Frontend
+        working-directory: vault-app
+        run: npm ci && npm test && npm run build && npm audit
       - name: Test
         run: cargo test --workspace -- --test-threads=8
       - name: Clippy
@@ -52,9 +57,6 @@ jobs:
         run: cargo deny --manifest-path vault-app/src-tauri/Cargo.toml --config vault-app/src-tauri/deny.toml check
       - name: Audit
         run: cargo audit
-      - name: Frontend
-        working-directory: vault-app
-        run: npm ci && npm test && npm audit
       - name: Install tauri-cli 2.13.0
         run: cargo install tauri-cli --version 2.13.0 --locked
       - name: Optional Apple signing
@@ -104,31 +106,20 @@ jobs:
           python -c 'import json, sys; payload={"bundle":{"windows":{"certificateThumbprint":sys.argv[1],"digestAlgorithm":"sha256","timestampUrl":"http://timestamp.digicert.com"}}}; [json.dump(payload, open(path, "w")) for path in sys.argv[2:]]' "$thumb" "$GITHUB_WORKSPACE/vault-app/windows-sign.json" "$GITHUB_WORKSPACE/vault-app/src-tauri/windows-sign.json"
           echo "extra= --config windows-sign.json" >> "$GITHUB_OUTPUT"
       - name: Package
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
+        working-directory: vault-app/src-tauri
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Leave the CI=true path in the DMG script. Finder automation is not
           # available on the macOS runner, and the app inside the image is unchanged.
           TAURI_BUNDLER_DMG_IGNORE_CI: "false"
-        with:
-          projectPath: vault-app
-          tauriScript: cargo tauri
-          args: ${{ matrix.args }}${{ steps.sign.outputs.extra }}
-          tagName: ${{ github.ref_name }}
-          releaseName: Hushbox ${{ github.ref_name }}
-          releaseDraft: true
-          uploadUpdaterJson: false
-          uploadUpdaterSignatures: false
-          retryAttempts: 5
-          releaseBody: |
-            Unsigned installers unless the signing secrets listed in README.md are set.
-            Verify SHA256SUMS and the build provenance attestation.
-            Installing this build does not rewrite an existing .hushbox file.
+        run: cargo tauri build ${{ matrix.args }}${{ steps.sign.outputs.extra }}
       - name: Collect installers
         shell: bash
         run: |
           mkdir -p release-assets
-          find target vault-app/src-tauri/target -type f -path '*/bundle/*' \
+          roots=()
+          [ -d target ] && roots+=(target)
+          [ -d vault-app/src-tauri/target ] && roots+=(vault-app/src-tauri/target)
+          find "${roots[@]}" -type f -path '*/bundle/*' \
             \( -name '*.deb' -o -name '*.AppImage' -o -name '*.msi' -o -name '*.exe' -o -name '*.dmg' -o -name '*.tar.gz' \) \
             ! -name '*.sig' -exec cp {} release-assets/ \;
           find release-assets -type f | grep -q .
@@ -148,6 +139,33 @@ jobs:
       - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: "release-assets/*"
+      - name: Publish the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          notes=$(cat <<'EOF'
+Unsigned installers unless the signing secrets listed in README.md are set.
+Verify SHA256SUMS and the build provenance attestation.
+Installing this build does not rewrite an existing .hushbox file.
+EOF
+)
+          # Ubuntu, Windows, and macOS publish the same draft. One creates it;
+          # the others upload. A create that loses the race retries as an upload.
+          ok=0
+          set +e
+          for _ in 1 2 3 4 5; do
+            if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+              gh release upload "${GITHUB_REF_NAME}" release-assets/* --clobber && ok=1 && break
+            else
+              gh release create "${GITHUB_REF_NAME}" release-assets/* \
+                --draft \
+                --title "Hushbox ${GITHUB_REF_NAME}" \
+                --notes "$notes" && ok=1 && break
+            fi
+            sleep 10
+          done
+          set -e
+          [ "$ok" = 1 ]
 
   checksums:
     needs: package
