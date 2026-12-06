@@ -3,6 +3,7 @@
 //! The calls are `WTSRegisterSessionNotification`,
 //! `RegisterSuspendResumeNotification`, and `SetWindowDisplayAffinity`.
 //! No extra crate is linked for them.
+#![allow(clippy::upper_case_acronyms)] // Win32 names: HWND, DWORD, and the rest.
 
 use std::sync::Arc;
 use std::time::Duration;
