@@ -167,13 +167,9 @@ async fn create_vault(
     run_off_ui(move || {
         let mut dialogs = AppDialogs { app: app.clone() };
         let (path, key) = commands::choose_new_vault(&mut dialogs, use_key_file)?;
+        let params = KdfParams::production().with_key_file(use_key_file);
         with_session(&app, |session| {
-            session.create_vault(
-                &path,
-                password.as_bytes(),
-                key.as_deref(),
-                &KdfParams::production(),
-            )
+            session.create_vault(&path, password.as_bytes(), key.as_deref(), &params)
         })
     })
     .await

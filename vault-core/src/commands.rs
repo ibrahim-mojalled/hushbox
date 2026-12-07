@@ -138,7 +138,8 @@ pub fn create_vault(
     params: &KdfParams,
 ) -> Result<String, CommandError> {
     let (path, key) = choose_new_vault(locations, use_key_file)?;
-    session.create_vault(&path, password, key.as_deref(), params)
+    let params = params.with_key_file(use_key_file);
+    session.create_vault(&path, password, key.as_deref(), &params)
 }
 
 /// Ask for the new vault path and, when requested, write a new key file.
@@ -594,6 +595,36 @@ mod tests {
         session.lock_vault().expect("lock again");
         unlock(&mut session, &mut dialogs, b"", false, Some(&recovery)).expect("recovery");
         assert!(session.is_unlocked());
+    }
+
+    #[test]
+    fn create_vault_uses_the_key_file_when_the_checkbox_is_set() {
+        let Some(params) = params() else {
+            return;
+        };
+        let dir = Dir::new();
+        let vault = dir.join("vault.db");
+        let mut dialogs = FixedDialog {
+            vault: vault.clone(),
+            key: dir.join("key.bin"),
+            export: vault.clone(),
+        };
+        let mut session = Session::new(Box::new(MemoryClipboard::default()));
+        create_vault(
+            &mut session,
+            &mut dialogs,
+            b"correct-password",
+            true,
+            &params,
+        )
+        .expect("create");
+        session.lock_vault().expect("lock");
+        let missing = session
+            .unlock(&vault, b"correct-password", None)
+            .expect_err("password alone");
+        assert_eq!(missing, CommandError::UnlockFailed);
+        unlock(&mut session, &mut dialogs, b"correct-password", true, None)
+            .expect("password and key");
     }
 
     #[test]
