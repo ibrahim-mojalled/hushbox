@@ -187,7 +187,7 @@ jobs:
       - name: Attach SHA256SUMS
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${GITHUB_REF_NAME}" SHA256SUMS --clobber
+        run: gh release upload "${GITHUB_REF_NAME}" SHA256SUMS --repo "${GITHUB_REPOSITORY}" --clobber
 
   # Older OS images build and install their own package. A .deb from
   # ubuntu-latest is not expected to run on Ubuntu 22.04, so these jobs do not
