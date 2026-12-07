@@ -35,6 +35,9 @@ impl Locations for AppDialogs {
     fn pick_key_file(&mut self) -> Result<PathBuf, CommandError> {
         pick_open(&self.app)
     }
+    fn pick_key_file_save(&mut self) -> Result<PathBuf, CommandError> {
+        save_key_file(&self.app)
+    }
     fn pick_import(&mut self) -> Result<PathBuf, CommandError> {
         pick_open(&self.app)
     }
@@ -69,6 +72,19 @@ fn pick_vault_open(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
 fn pick_save(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
     app.dialog()
         .file()
+        .blocking_save_file()
+        .ok_or(CommandError::Rejected)?
+        .into_path()
+        .map_err(|_| CommandError::Unavailable)
+}
+
+fn save_key_file(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
+    app.dialog()
+        .file()
+        .set_title("Save key file")
+        .add_filter("Key file", &["key"])
+        .add_filter("All files", &["*"])
+        .set_file_name("Hushbox.key")
         .blocking_save_file()
         .ok_or(CommandError::Rejected)?
         .into_path()

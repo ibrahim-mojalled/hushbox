@@ -62,8 +62,15 @@ pub const VAULT_EXTENSION: &str = "hushbox";
 pub trait Locations {
     /// Choose an existing vault file.
     fn pick_vault(&mut self) -> Result<PathBuf, CommandError>;
-    /// Choose a key file.
+    /// Choose an existing key file.
     fn pick_key_file(&mut self) -> Result<PathBuf, CommandError>;
+    /// Choose where to write a new key file.
+    ///
+    /// The default asks for an export path. The shell overrides this so the
+    /// dialog is a save dialog with a suggested file name.
+    fn pick_key_file_save(&mut self) -> Result<PathBuf, CommandError> {
+        self.pick_export()
+    }
     /// Choose a file to attach.
     fn pick_import(&mut self) -> Result<PathBuf, CommandError>;
     /// Choose where to write an attachment export.
@@ -152,7 +159,7 @@ pub fn choose_new_vault(
         return Err(CommandError::Rejected);
     }
     let key = if use_key_file {
-        let key_path = locations.pick_key_file()?;
+        let key_path = locations.pick_key_file_save()?;
         let generated = generate_key_file().map_err(|_| CommandError::Unavailable)?;
         write_new_file(&key_path, generated.expose_secret())?;
         Some(generated.expose_secret().to_vec())
@@ -547,6 +554,9 @@ mod tests {
             Ok(self.vault.clone())
         }
         fn pick_key_file(&mut self) -> Result<PathBuf, CommandError> {
+            Ok(self.key.clone())
+        }
+        fn pick_key_file_save(&mut self) -> Result<PathBuf, CommandError> {
             Ok(self.key.clone())
         }
         fn pick_import(&mut self) -> Result<PathBuf, CommandError> {
