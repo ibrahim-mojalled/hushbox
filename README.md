@@ -86,7 +86,7 @@ grep -F "$(basename -- "$INSTALLER")" SHA256SUMS | shasum -a 256 -c
 Windows PowerShell, after you replace the name:
 
 ```powershell
-(Get-FileHash .\Hushbox_0.1.0_x64-setup.exe -Algorithm SHA256).Hash
+(Get-FileHash .\Hushbox_0.1.1_x64-setup.exe -Algorithm SHA256).Hash
 ```
 
 Compare that hex value with the matching line in `SHA256SUMS`.
@@ -94,7 +94,7 @@ Compare that hex value with the matching line in `SHA256SUMS`.
 The release workflow also writes a GitHub build-provenance attestation for each installer and for `SHA256SUMS`. That attestation says the file was produced by this repository's release workflow. It is not a code signature.
 
 ```bash
-gh attestation verify Hushbox_0.1.0_amd64.deb --repo OWNER/REPO
+gh attestation verify Hushbox_0.1.1_amd64.deb --repo OWNER/REPO
 gh attestation verify SHA256SUMS --repo OWNER/REPO
 ```
 
@@ -103,7 +103,7 @@ Replace `OWNER/REPO` with the GitHub repository that published the draft, and re
 ### Ubuntu and Debian
 
 ```bash
-sudo apt install ./Hushbox_0.1.0_amd64.deb
+sudo apt install ./Hushbox_0.1.1_amd64.deb
 ```
 
 The `./` is required. Without it, apt looks up a package name instead of the file. The first install of an unsigned package can ask you to confirm. The package command and the desktop entry both start `hushbox`. The desktop file is `Hushbox.desktop`. The macOS application is `Hushbox.app`. Windows installs `hushbox.exe`.
@@ -112,15 +112,15 @@ To run the AppImage instead:
 
 ```bash
 sudo apt install libfuse2
-chmod +x Hushbox_0.1.0_amd64.AppImage
-./Hushbox_0.1.0_amd64.AppImage
+chmod +x Hushbox_0.1.1_amd64.AppImage
+./Hushbox_0.1.1_amd64.AppImage
 ```
 
 On Ubuntu 24.04 and newer, if `libfuse2` is not found, install `libfuse2t64`.
 
 ### Windows
 
-Run `Hushbox_0.1.0_x64-setup.exe`. The MSI is optional: `Hushbox_0.1.0_x64_en-US.msi`.
+Run `Hushbox_0.1.1_x64-setup.exe`. The MSI is optional: `Hushbox_0.1.1_x64_en-US.msi`.
 
 SmartScreen says "Windows protected your PC" for an unsigned setup. Choose More info, then Run anyway.
 
@@ -214,7 +214,9 @@ Format version is 1. This build opens that version and refuses a different one. 
 
 Before you replace the program, copy the `.hushbox` file. If it uses a key file, copy that file too, and keep the written-down recovery key. The program does not store the key-file path or the recovery key.
 
-Edits keep rolling copies beside the file: `name.hushbox.bak.1` through `name.hushbox.bak.N`. The first open of a UTC day also writes `name.hushbox.daily.YYYY-MM-DD`. The lock file is `name.hushbox.lock`. Seven dated copies are kept. Later edits do not replace that day's snapshot.
+Backups are on by default. Settings can turn them off, choose a folder, and set how many copies to keep. Copies are written only while Hushbox is open. If that folder is missing, Hushbox still saves and asks you to pick the folder again.
+
+Edits keep rolling copies: `name.hushbox.bak.1` through `name.hushbox.bak.N`, beside the file unless a folder was chosen. The first open of a UTC day also writes `name.hushbox.daily.YYYY-MM-DD`. The lock file stays beside the vault: `name.hushbox.lock`. Five rolling copies and seven dated copies are the defaults. Later edits do not replace that day's snapshot. Turning a kind of copy off deletes the copies of that kind already in the folder. Turning backups off leaves them.
 
 To restore, quit Hushbox and replace the `.hushbox` file with one of those copies, then open it. The copy unlocks with the master password and recovery key from the time it was written. Changing the password, or replacing the recovery key, leaves older copies on the old secret. Rotating the data key does too. Those older copies still contain the same entries. Delete them only after you have opened the current file with the new password or the new recovery key and checked an entry.
 
@@ -231,7 +233,7 @@ If the folder that holds the file is synced, put this `.stignore` in that folder
 *.bak.*
 ```
 
-The `.lock` file only marks the process that has the file open. The `.bak.*` copies change on every edit. The `.hushbox` file and the `.daily.*` snapshots are the copies worth syncing. A file named `secrets.hushbox` keeps backups at `secrets.hushbox.bak.1` and `secrets.hushbox.daily.YYYY-MM-DD`, and the lock at `secrets.hushbox.lock`.
+The `.lock` file only marks the process that has the file open. The `.bak.*` copies change on every edit. The `.hushbox` file and the `.daily.*` snapshots are the copies worth syncing. A file named `secrets.hushbox` keeps backups at `secrets.hushbox.bak.1` and `secrets.hushbox.daily.YYYY-MM-DD`, and the lock at `secrets.hushbox.lock`. If Settings points the copies at another folder, they are written there instead.
 
 ## Disk encryption
 

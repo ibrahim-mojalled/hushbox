@@ -5,11 +5,13 @@
 
   let revealed = $state("");
   let code = $state("");
+  let shown = $state<"password" | "notes" | "code" | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   function clearShown(): void {
     revealed = "";
     code = "";
+    shown = null;
     clearTimeout(timer);
   }
 
@@ -19,19 +21,27 @@
     clearShown();
   });
 
-  function showForAMoment(text: string): void {
+  function showForAMoment(text: string, which: "password" | "notes" | "code"): void {
     revealed = text;
+    shown = which;
+    if (which !== "code") {
+      code = "";
+    }
     clearTimeout(timer);
     timer = setTimeout(() => {
-      revealed = "";
-      code = "";
+      clearShown();
     }, 15_000);
   }
 
-  async function reveal(field: SecretField): Promise<void> {
+  async function reveal(which: "password" | "notes"): Promise<void> {
     if (!vault.view) return;
+    if (shown === which) {
+      clearShown();
+      return;
+    }
+    const field: SecretField = { field: which };
     try {
-      showForAMoment(await call<string>("reveal_field", { id: vault.view.id, field }));
+      showForAMoment(await call<string>("reveal_field", { id: vault.view.id, field }), which);
     } catch (error) {
       report(error);
     }
@@ -48,16 +58,27 @@
 
   async function showCode(): Promise<void> {
     if (!vault.view) return;
+    if (shown === "code") {
+      clearShown();
+      return;
+    }
     try {
       const totp = await call<TotpCode>("entry_totp", {
         id: vault.view.id,
         unixTime: Math.floor(Date.now() / 1000),
       });
       code = `${totp.code} (${totp.seconds_remaining}s)`;
-      showForAMoment(code);
+      showForAMoment(code, "code");
     } catch (error) {
       report(error);
     }
+  }
+
+  function close(): void {
+    clearShown();
+    vault.view = null;
+    vault.selected = null;
+    vault.editing = false;
   }
 
   async function edit(view: EntryView): Promise<void> {
@@ -184,6 +205,7 @@
       <div class="actions">
         <button type="button" onclick={() => vault.view && edit(vault.view)}>Edit</button>
         <button type="button" class="danger" onclick={remove}>Delete</button>
+        <button type="button" onclick={close}>Close</button>
       </div>
     </header>
     {#if vault.view.tags.length}
@@ -219,16 +241,14 @@
       {/if}
       <div class="actions">
         {#if vault.view.kind === "login" && vault.view.has_password}
-          <button type="button" onclick={() => reveal({ field: "password" })}>Show password</button>
+          <button type="button" onclick={() => reveal("password")}>{shown === "password" ? "Hide password" : "Show password"}</button>
           <button type="button" onclick={() => copy({ field: "password" })}>Copy password</button>
         {/if}
         {#if vault.view.kind === "login" && vault.view.has_totp}
-          <button type="button" onclick={showCode}>Show code</button>
+          <button type="button" onclick={showCode}>{shown === "code" ? "Hide code" : "Show code"}</button>
         {/if}
         {#if vault.view.has_notes}
-          <button type="button" onclick={() => reveal({ field: "notes" })}>
-            {vault.view.kind === "file" ? "Show description" : "Show notes"}
-          </button>
+          <button type="button" onclick={() => reveal("notes")}>{shown === "notes" ? (vault.view.kind === "file" ? "Hide description" : "Hide notes") : (vault.view.kind === "file" ? "Show description" : "Show notes")}</button>
         {/if}
         {#if vault.view.kind === "file" || vault.view.attachments.length}
           <button type="button" onclick={attach}>Attach a file</button>

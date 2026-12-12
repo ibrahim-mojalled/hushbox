@@ -123,9 +123,10 @@
     </label>
   {/if}
   <label>
-    Tags
-    <input type="text" autocomplete="off" spellcheck="false" placeholder="Comma separated" bind:value={tags} />
+    Groups
+    <input type="text" autocomplete="off" spellcheck="false" placeholder="Work, Banking" bind:value={tags} />
   </label>
+  <p class="hint">Comma separated. Each name is a group in the sidebar. An item can be in more than one.</p>
   <label class="check">
     <input type="checkbox" bind:checked={vault.draft.favorite} />
     Favorite

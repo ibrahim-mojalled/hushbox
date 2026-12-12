@@ -299,6 +299,301 @@ describe("vault interface", () => {
     });
   });
 
+  it("hides a shown password from the button and after 15 seconds", async () => {
+    vault.screen = "vault";
+    vault.view = view;
+    vault.entries = [summary];
+    render(App);
+    const show = await vi.waitFor(() => {
+      const button = Array.from(document.querySelectorAll("button")).find(
+        (item) => item.textContent === "Show password",
+      );
+      if (!button) {
+        throw new Error("password control was not shown");
+      }
+      return button;
+    });
+    await fireEvent.click(show);
+    await vi.waitFor(() => {
+      expect(shownSecret()).toBe("revealed-secret-value");
+    });
+    const hide = Array.from(document.querySelectorAll("button")).find(
+      (item) => item.textContent === "Hide password",
+    );
+    await fireEvent.click(hide as HTMLButtonElement);
+    expect(shownSecret()).toBeNull();
+    expect(document.body.textContent).toContain("Show password");
+
+    vi.useFakeTimers();
+    try {
+      await fireEvent.click(
+        Array.from(document.querySelectorAll("button")).find(
+          (item) => item.textContent === "Show password",
+        ) as HTMLButtonElement,
+      );
+      expect(shownSecret()).toBe("revealed-secret-value");
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(shownSecret()).toBeNull();
+      expect(document.body.textContent).toContain("Show password");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("closes the open entry", async () => {
+    vault.screen = "vault";
+    vault.view = view;
+    vault.entries = [summary];
+    vault.selected = summary.id;
+    const viewRoot = render(App);
+    await fireEvent.click(await vi.waitFor(() => viewRoot.getByRole("button", { name: "Close" })));
+    expect(vault.view).toBeNull();
+    expect(vault.selected).toBeNull();
+    expect(document.body.textContent).toContain("Select an entry, or create one.");
+  });
+
+  it("confirms a password import before saving and shows no row secrets", async () => {
+    vault.screen = "vault";
+    vault.entries = [];
+    tauri.invoke.mockImplementation(async (command: string) => {
+      if (command === "eula_accepted") {
+        return true;
+      }
+      if (command === "begin_import_logins") {
+        return { source: "Firefox", accepted: 2, skipped: 1 };
+      }
+      if (command === "commit_import_logins") {
+        return { saved: 2, skipped: 1 };
+      }
+      if (command === "list_entries") {
+        return [summary];
+      }
+      return undefined;
+    });
+    const viewRoot = render(App);
+    await fireEvent.click(await vi.waitFor(() => viewRoot.getByRole("button", { name: "Import" })));
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Firefox: save 2 logins. 1 row skipped.");
+    });
+    expect(document.body.textContent).not.toContain("import-secret-value");
+    expect(tauri.invoke.mock.calls.map((call) => call[0])).not.toContain("commit_import_logins");
+    await fireEvent.click(viewRoot.getByRole("button", { name: "Save logins" }));
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Saved 2. Skipped 1. Delete the exported CSV from disk.");
+    });
+    expect(tauri.invoke).toHaveBeenCalledWith("commit_import_logins", undefined);
+  });
+
+  it("asks for a column mapping when the file is not a browser export", async () => {
+    vault.screen = "vault";
+    vault.entries = [];
+    tauri.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (command === "eula_accepted") {
+        return true;
+      }
+      if (command === "begin_import_logins") {
+        return {
+          source: "This file",
+          accepted: 0,
+          skipped: 0,
+          needs_mapping: true,
+          headers: [
+            { index: 0, name: "Site" },
+            { index: 1, name: "Secret" },
+          ],
+        };
+      }
+      if (command === "map_import_logins") {
+        expect(args).toEqual({
+          mapping: {
+            name: null,
+            url: null,
+            username: null,
+            password: 1,
+            notes: null,
+            otpauth: null,
+            totp: null,
+          },
+        });
+        return {
+          source: "This file",
+          accepted: 1,
+          skipped: 0,
+          needs_mapping: false,
+          headers: [],
+        };
+      }
+      if (command === "list_entries") {
+        return [];
+      }
+      return undefined;
+    });
+    const viewRoot = render(App);
+    await fireEvent.click(await vi.waitFor(() => viewRoot.getByRole("button", { name: "Import" })));
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Choose what each column is.");
+    });
+    expect(document.body.textContent).toContain("Site");
+    expect(document.body.textContent).not.toContain("import-secret-value");
+    const use = viewRoot.getByRole("button", { name: "Use these columns" }) as HTMLButtonElement;
+    expect(use.disabled).toBe(true);
+    const selects = viewRoot.container.querySelectorAll("select");
+    await fireEvent.change(selects[1] as HTMLSelectElement, { target: { value: "password" } });
+    expect(use.disabled).toBe(false);
+    await fireEvent.click(use);
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("This file: save 1 login.");
+    });
+  });
+
+  it("filters the list by a group named on the item", async () => {
+    const mail = { ...summary, name: "Mail", tags: ["Work"] };
+    const bank = { ...summary, id: "b".repeat(32), name: "Bank", tags: ["Home"] };
+    tauri.invoke.mockImplementation(async (command: string) => {
+      if (command === "eula_accepted") {
+        return true;
+      }
+      if (command === "list_entries") {
+        return [mail, bank];
+      }
+      return undefined;
+    });
+    vault.screen = "vault";
+    const viewRoot = render(App);
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Mail");
+      expect(document.body.textContent).toContain("Bank");
+    });
+    await fireEvent.click(viewRoot.getByRole("button", { name: "Work" }));
+    expect(document.body.textContent).toContain("Mail");
+    expect(document.body.textContent).not.toContain("Bank");
+    await fireEvent.click(viewRoot.getByRole("button", { name: "All items" }));
+    expect(document.body.textContent).toContain("Bank");
+  });
+
+  it("warns when backups are off and when the folder is missing", async () => {
+    let dismissed = false;
+    let missing = false;
+    const status = () => ({
+      enabled: missing,
+      directory: missing ? "/missing/backups" : "",
+      rolling_count: 5,
+      daily_count: 7,
+      path_missing: missing,
+      show_disabled_notice: !missing && !dismissed,
+    });
+    tauri.invoke.mockImplementation(async (command: string) => {
+      if (command === "eula_accepted") {
+        return true;
+      }
+      if (command === "list_entries") {
+        return [];
+      }
+      if (command === "dismiss_backup_notice") {
+        dismissed = true;
+        return status();
+      }
+      if (command === "backup_status") {
+        return status();
+      }
+      return undefined;
+    });
+    vault.screen = "vault";
+    const viewRoot = render(App);
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Backups are off.");
+    });
+    expect(document.body.textContent).toContain("Backups are off");
+    await fireEvent.click(viewRoot.getByRole("button", { name: "Close notice" }));
+    expect(document.body.textContent).not.toContain("Backups are off.");
+    expect(document.body.textContent).toContain("Backups are off");
+    expect(tauri.invoke.mock.calls.map((call) => call[0])).not.toContain("dismiss_backup_notice");
+    vault.backupNoticeHidden = false;
+    await tick();
+    expect(document.body.textContent).toContain("Backups are off.");
+    await fireEvent.click(viewRoot.getByRole("button", { name: "Don't show this again" }));
+    await vi.waitFor(() => {
+      expect(document.body.textContent).not.toContain("Don't show this again");
+    });
+    expect(document.body.textContent).toContain("Backups are off");
+
+    missing = true;
+    dismissed = false;
+    vault.backup = status();
+    await tick();
+    expect(document.body.textContent).toContain("The backup folder is missing");
+    expect(document.body.textContent).not.toContain("Don't show this again");
+    expect(document.body.textContent).toContain("Backup folder missing");
+    await fireEvent.click(viewRoot.getByRole("button", { name: "Choose a folder" }));
+    expect(document.body.textContent).toContain("Choose folder");
+  });
+
+  it("disables backup choices while backups are off", async () => {
+    const view = render(Settings);
+    const backups = await vi.waitFor(() => view.getByRole("checkbox", { name: "Backups on" }));
+    await fireEvent.click(backups);
+    expect((view.getByRole("button", { name: "Choose folder" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((view.getByRole("button", { name: "Use the Hushbox folder" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((view.getByRole("checkbox", { name: "Copy before each change" }) as HTMLInputElement).disabled).toBe(true);
+    expect((view.getByRole("checkbox", { name: "Copy once each day" }) as HTMLInputElement).disabled).toBe(true);
+    expect((view.getByLabelText("Rolling copies to keep") as HTMLInputElement).disabled).toBe(true);
+    expect((view.getByLabelText("Daily copies to keep") as HTMLInputElement).disabled).toBe(true);
+    expect((view.getByRole("button", { name: "Save backup settings" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("does not send a second unlock while the first is still running", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    tauri.invoke.mockImplementation(async (command: string) => {
+      if (command === "eula_accepted") {
+        return true;
+      }
+      if (command === "unlock") {
+        await gate;
+        return null;
+      }
+      if (command === "list_entries") {
+        return [];
+      }
+      if (command === "backup_status") {
+        return {
+          enabled: true,
+          directory: "",
+          rolling_count: 5,
+          daily_count: 7,
+          path_missing: false,
+          show_disabled_notice: false,
+        };
+      }
+      return undefined;
+    });
+    const view = render(App);
+    const password = await vi.waitFor(() => view.getByLabelText("Master password"));
+    await fireEvent.input(password, { target: { value: "correct-password" } });
+    const button = view.getByRole("button", { name: "Unlock" });
+    const pending = fireEvent.click(button);
+    await vi.waitFor(() => {
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+    });
+    await fireEvent.click(button);
+    expect(tauri.invoke.mock.calls.filter((call) => call[0] === "unlock")).toHaveLength(1);
+    release();
+    await pending;
+  });
+
+  it("closes an error from the message", async () => {
+    vault.screen = "vault";
+    vault.error = "That didn't work. Check the values and try again.";
+    const view = render(App);
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("That didn't work. Check the values and try again.");
+    });
+    await fireEvent.click(view.getByRole("button", { name: "Dismiss" }));
+    expect(document.body.textContent).not.toContain("That didn't work");
+  });
+
   it("requires the license before a vault can be created", async () => {
     tauri.invoke.mockImplementation(async (command: string) => {
       if (command === "eula_accepted") {

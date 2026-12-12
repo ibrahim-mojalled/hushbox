@@ -1,6 +1,6 @@
 [package]
 name = "vault-app"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.92"
 publish = false
@@ -13,7 +13,7 @@ path = "src/main.rs"
 
 # Tauri versions verified on 2026-12-01. The devtools feature is not enabled.
 [dependencies]
-vault-core = { path = "../../vault-core", version = "0.1.0" }
+vault-core = { path = "../../vault-core", version = "0.1.1" }
 tauri = { version = "=2.13.0", features = [] }
 tauri-plugin-dialog = "=2.9.0"
 

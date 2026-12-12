@@ -123,6 +123,12 @@ button.primary:hover {
   filter: brightness(1.08);
 }
 
+button:disabled,
+input:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 button.primary:disabled {
   opacity: 0.45;
   cursor: default;
@@ -288,7 +294,23 @@ h3 {
 
 .nav {
   display: grid;
+  align-content: start;
   gap: 4px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.nav-label {
+  margin: 12px 8px 0;
+  color: var(--on-surface-variant);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.nav-hint {
+  margin: 0;
+  padding: 0 8px 4px;
 }
 
 .sidebar-foot {
@@ -307,6 +329,31 @@ h3 {
   color: var(--on-surface-variant);
   font-size: 12px;
   font-weight: 500;
+}
+
+.backup-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 16px 0;
+  padding: 12px;
+  background: var(--warning-container);
+  color: var(--on-warning-container);
+  border-radius: 8px;
+}
+
+.backup-notice p {
+  margin: 0;
+  flex: 1 1 220px;
+}
+
+.backup-notice button.dismiss {
+  margin-left: auto;
+}
+
+.backup-path {
+  overflow-wrap: anywhere;
 }
 
 .dot {
@@ -363,9 +410,13 @@ h3 {
 }
 
 .list-head,
-.detail-head,
-.actions {
+.detail-head {
   justify-content: space-between;
+}
+
+.actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
 }
 
 .list-head {
@@ -459,11 +510,33 @@ label,
 }
 
 .error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   margin: 0;
   padding: 8px 12px;
   border-radius: 8px;
   background: var(--error-container);
   color: var(--on-error-container);
+}
+
+.error span {
+  flex: 1;
+}
+
+button.dismiss {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+  color: inherit;
+  font-size: 18px;
+  line-height: 1;
+}
+
+button.dismiss:hover {
+  background: transparent;
 }
 
 .tags {

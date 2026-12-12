@@ -4,7 +4,7 @@
   import { call } from "./api";
   import SecretInput from "./SecretInput.svelte";
   import { report, vault, wipe } from "./state.svelte";
-  import type { LockSettings } from "./types";
+  import type { BackupStatus, LockSettings } from "./types";
 
   type StatusLine = { name: string; state: string; detail: string };
   type SecurityStatus = { version: string; commit: string; lines: StatusLine[] };
@@ -21,6 +21,12 @@
   let shown = $state("");
   let lastGroup = $state("");
   let confirmCommand = $state("");
+  let backupsOn = $state(true);
+  let beforeEach = $state(true);
+  let rolling = $state(5);
+  let dailyOn = $state(true);
+  let daily = $state(7);
+  let backupFormReady = $state(false);
 
   $effect(() => {
     vault.generation;
@@ -30,6 +36,72 @@
     lastGroup = "";
     confirmCommand = "";
   });
+
+  $effect(() => {
+    const status = vault.backup;
+    if (!status || backupFormReady) {
+      return;
+    }
+    backupFormReady = true;
+    backupsOn = status.enabled;
+    beforeEach = status.rolling_count > 0;
+    rolling = status.rolling_count > 0 ? status.rolling_count : 5;
+    dailyOn = status.daily_count > 0;
+    daily = status.daily_count > 0 ? status.daily_count : 7;
+  });
+
+  $effect(() => {
+    if (!vault.backupFocus) {
+      return;
+    }
+    vault.backupFocus = false;
+    const section = document.getElementById("backup-settings");
+    if (section && typeof section.scrollIntoView === "function") {
+      section.scrollIntoView({ block: "start" });
+    }
+  });
+
+  function applyBackup(status: BackupStatus): void {
+    vault.backup = status;
+    vault.error = "";
+  }
+
+  async function saveBackups(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (backupsOn && !beforeEach && !dailyOn) {
+      vault.error = "Turn backups off, or keep at least one kind of copy.";
+      return;
+    }
+    const rollingCount = beforeEach ? Math.min(25, Math.max(1, Math.trunc(rolling) || 1)) : 0;
+    const dailyCount = dailyOn ? Math.min(90, Math.max(1, Math.trunc(daily) || 1)) : 0;
+    try {
+      applyBackup(
+        await call<BackupStatus>("set_backup_policy", {
+          enabled: backupsOn,
+          rollingCount,
+          dailyCount,
+        }),
+      );
+    } catch (error) {
+      report(error);
+    }
+  }
+
+  async function chooseFolder(): Promise<void> {
+    try {
+      applyBackup(await call<BackupStatus>("choose_backup_directory"));
+    } catch (error) {
+      report(error);
+    }
+  }
+
+  async function useVaultFolder(): Promise<void> {
+    try {
+      applyBackup(await call<BackupStatus>("clear_backup_directory"));
+    } catch (error) {
+      report(error);
+    }
+  }
 
   onMount(() => {
     call<SecurityStatus>("security_status")
@@ -224,6 +296,39 @@
       Key file required
     </label>
     <button type="submit" class="primary">Change password</button>
+  </form>
+  <form id="backup-settings" onsubmit={saveBackups}>
+    <h3>Backup copies</h3>
+    <p class="hint">Copies are written only while Hushbox is open. Before each change keeps the newest copies. Once each day keeps the first open of a UTC day.</p>
+    <label class="check">
+      <input type="checkbox" bind:checked={backupsOn} />
+      Backups on
+    </label>
+    <p class="hint backup-path">
+      {vault.backup?.directory ? vault.backup.directory : "Same folder as this Hushbox file."}
+    </p>
+    <div class="actions">
+      <button type="button" onclick={chooseFolder} disabled={!backupsOn}>Choose folder</button>
+      <button type="button" onclick={useVaultFolder} disabled={!backupsOn}>Use the Hushbox folder</button>
+    </div>
+    <label class="check">
+      <input type="checkbox" bind:checked={beforeEach} disabled={!backupsOn} />
+      Copy before each change
+    </label>
+    <label>
+      Rolling copies to keep
+      <input type="number" min="1" max="25" bind:value={rolling} disabled={!backupsOn || !beforeEach} />
+    </label>
+    <label class="check">
+      <input type="checkbox" bind:checked={dailyOn} disabled={!backupsOn} />
+      Copy once each day
+    </label>
+    <label>
+      Daily copies to keep
+      <input type="number" min="1" max="90" bind:value={daily} disabled={!backupsOn || !dailyOn} />
+    </label>
+    <p class="hint">While backups are on, copies beyond these numbers are deleted, and turning one kind off deletes that kind. Turning backups off leaves the copies already written.</p>
+    <button type="submit" class="primary">Save backup settings</button>
   </form>
   <section>
     <h3>Backups and recovery</h3>

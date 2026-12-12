@@ -11,7 +11,9 @@ use std::time::Duration;
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 
-use vault::commands::{self, Locations, VAULT_EXTENSION};
+use vault::commands::{
+    self, ImportMapping, ImportPreview, ImportResult, Locations, VAULT_EXTENSION,
+};
 use vault::model::{AttachmentRef, Entry, EntrySummary, EntryView, SecretField};
 use vault::platform::{self, SystemClipboard};
 use vault::session::{CommandError, Generated, Session};
@@ -44,6 +46,9 @@ impl Locations for AppDialogs {
     fn pick_export(&mut self) -> Result<PathBuf, CommandError> {
         pick_save(&self.app)
     }
+    fn pick_folder(&mut self) -> Result<PathBuf, CommandError> {
+        pick_folder(&self.app)
+    }
     fn pick_vault_save(&mut self) -> Result<PathBuf, CommandError> {
         save_vault_file(&self.app)
     }
@@ -64,6 +69,16 @@ fn pick_vault_open(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
         .add_filter("Hushbox", &[VAULT_EXTENSION])
         .add_filter("All files", &["*"])
         .blocking_pick_file()
+        .ok_or(CommandError::Rejected)?
+        .into_path()
+        .map_err(|_| CommandError::Unavailable)
+}
+
+fn pick_folder(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
+    app.dialog()
+        .file()
+        .set_title("Backup folder")
+        .blocking_pick_folder()
         .ok_or(CommandError::Rejected)?
         .into_path()
         .map_err(|_| CommandError::Unavailable)
@@ -242,6 +257,39 @@ fn save_entry(state: tauri::State<AppState>, entry: Entry) -> Result<String, Com
 #[tauri::command]
 fn delete_entry(state: tauri::State<AppState>, id: String) -> Result<(), CommandError> {
     commands::delete_entry(&mut *session(&state)?, &id)
+}
+
+/// Choose a password CSV. The page receives counts, not the path or the rows.
+#[tauri::command]
+async fn begin_import_logins(app: tauri::AppHandle) -> Result<ImportPreview, CommandError> {
+    run_off_ui(move || {
+        with_session(&app, |session| session.ensure_unlocked())?;
+        let mut dialogs = AppDialogs { app: app.clone() };
+        let path = dialogs.pick_import()?;
+        with_session(&app, |session| session.stage_import(&path))
+    })
+    .await
+}
+
+/// Apply a column assignment chosen on the page. Counts only come back.
+#[tauri::command]
+fn map_import_logins(
+    state: tauri::State<AppState>,
+    mapping: ImportMapping,
+) -> Result<ImportPreview, CommandError> {
+    commands::map_import_logins(&mut *session(&state)?, mapping)
+}
+
+/// Save the password CSV chosen by [`begin_import_logins`].
+#[tauri::command]
+fn commit_import_logins(state: tauri::State<AppState>) -> Result<ImportResult, CommandError> {
+    commands::commit_import_logins(&mut *session(&state)?)
+}
+
+/// Forget the password CSV chosen by [`begin_import_logins`].
+#[tauri::command]
+fn cancel_import_logins(state: tauri::State<AppState>) -> Result<(), CommandError> {
+    commands::cancel_import_logins(&mut *session(&state)?)
 }
 
 /// Attach a file chosen in a dialog.
@@ -451,6 +499,53 @@ fn note_activity(state: tauri::State<AppState>) -> Result<(), CommandError> {
     commands::note_activity(&mut *session(&state)?)
 }
 
+/// Backup settings for the open vault.
+#[tauri::command]
+fn backup_status(state: tauri::State<AppState>) -> Result<vault::BackupStatus, CommandError> {
+    commands::backup_status(&mut *session(&state)?)
+}
+
+/// Change whether copies are written and how many are kept.
+#[tauri::command]
+fn set_backup_policy(
+    state: tauri::State<AppState>,
+    enabled: bool,
+    rolling_count: u32,
+    daily_count: u32,
+) -> Result<vault::BackupStatus, CommandError> {
+    commands::set_backup_policy(&mut *session(&state)?, enabled, rolling_count, daily_count)
+}
+
+/// Ask for a backup folder and store it.
+#[tauri::command]
+async fn choose_backup_directory(
+    app: tauri::AppHandle,
+) -> Result<vault::BackupStatus, CommandError> {
+    run_off_ui(move || {
+        with_session(&app, |session| session.ensure_unlocked())?;
+        let mut dialogs = AppDialogs { app: app.clone() };
+        let path = dialogs.pick_folder()?;
+        with_session(&app, |session| session.set_backup_directory(&path))
+    })
+    .await
+}
+
+/// Put later copies beside the vault file.
+#[tauri::command]
+fn clear_backup_directory(
+    state: tauri::State<AppState>,
+) -> Result<vault::BackupStatus, CommandError> {
+    commands::clear_backup_directory(&mut *session(&state)?)
+}
+
+/// Hide the backups-off notice until backups are turned on again.
+#[tauri::command]
+fn dismiss_backup_notice(
+    state: tauri::State<AppState>,
+) -> Result<vault::BackupStatus, CommandError> {
+    commands::dismiss_backup_notice(&mut *session(&state)?)
+}
+
 /// Change auto-lock settings.
 #[tauri::command]
 fn set_lock_policy(
@@ -652,6 +747,10 @@ fn main() {
             copy_text,
             save_entry,
             delete_entry,
+            begin_import_logins,
+            map_import_logins,
+            commit_import_logins,
+            cancel_import_logins,
             import_attachment,
             export_attachment,
             remove_attachment,
@@ -669,6 +768,11 @@ fn main() {
             export_vault,
             note_activity,
             set_lock_policy,
+            backup_status,
+            set_backup_policy,
+            choose_backup_directory,
+            clear_backup_directory,
+            dismiss_backup_notice,
             security_status,
             eula_accepted,
             accept_eula,

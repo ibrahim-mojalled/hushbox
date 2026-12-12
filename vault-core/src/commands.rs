@@ -12,9 +12,11 @@ use secrecy::ExposeSecret;
 
 use crate::crypto::{generate_key_file, KdfParams, KEY_FILE_MAX_LEN};
 use crate::generator::{PassphraseOptions, PasswordOptions};
+pub use crate::import_logins::{ImportMapping, ImportPreview, ImportResult};
 use crate::model::{AttachmentRef, Entry, EntrySummary, EntryView, SecretField};
 use crate::session::{CommandError, Generated, Session};
 use crate::totp::TotpCode;
+use crate::vault::BackupStatus;
 
 /// Names of every command, and whether it requires an unlocked session.
 pub const COMMANDS: &[(&str, bool)] = &[
@@ -30,6 +32,10 @@ pub const COMMANDS: &[(&str, bool)] = &[
     ("save_entry", true),
     ("delete_entry", true),
     ("import_attachment", true),
+    ("begin_import_logins", true),
+    ("map_import_logins", true),
+    ("commit_import_logins", true),
+    ("cancel_import_logins", true),
     ("export_attachment", true),
     ("remove_attachment", true),
     ("generate_password", true),
@@ -46,6 +52,11 @@ pub const COMMANDS: &[(&str, bool)] = &[
     ("export_vault", true),
     ("note_activity", true),
     ("set_lock_policy", true),
+    ("backup_status", true),
+    ("set_backup_policy", true),
+    ("choose_backup_directory", true),
+    ("clear_backup_directory", true),
+    ("dismiss_backup_notice", true),
     ("security_status", false),
     ("eula_accepted", false),
     ("accept_eula", false),
@@ -75,6 +86,10 @@ pub trait Locations {
     fn pick_import(&mut self) -> Result<PathBuf, CommandError>;
     /// Choose where to write an attachment export.
     fn pick_export(&mut self) -> Result<PathBuf, CommandError>;
+    /// Choose a folder for backup copies.
+    fn pick_folder(&mut self) -> Result<PathBuf, CommandError> {
+        Err(CommandError::Rejected)
+    }
     /// Choose where to write a vault file.
     ///
     /// The default asks for an export path. The shell overrides this so the
@@ -227,6 +242,34 @@ pub fn delete_entry(session: &mut Session, id: &str) -> Result<(), CommandError>
     session.delete_entry(id)
 }
 
+/// Choose a password CSV and return counts. The path stays in the session.
+pub fn begin_import_logins(
+    session: &mut Session,
+    locations: &mut dyn Locations,
+) -> Result<ImportPreview, CommandError> {
+    session.ensure_unlocked()?;
+    let path = locations.pick_import()?;
+    session.stage_import(&path)
+}
+
+/// Apply the user's column assignment. The preview has counts only.
+pub fn map_import_logins(
+    session: &mut Session,
+    mapping: ImportMapping,
+) -> Result<ImportPreview, CommandError> {
+    session.map_import(mapping)
+}
+
+/// Save the CSV chosen by [`begin_import_logins`].
+pub fn commit_import_logins(session: &mut Session) -> Result<ImportResult, CommandError> {
+    session.commit_import()
+}
+
+/// Drop the CSV chosen by [`begin_import_logins`] without writing entries.
+pub fn cancel_import_logins(session: &mut Session) -> Result<(), CommandError> {
+    session.cancel_import()
+}
+
 /// Attach a file chosen by a dialog.
 pub fn import_attachment(
     session: &mut Session,
@@ -359,6 +402,50 @@ pub fn note_activity(session: &mut Session) -> Result<(), CommandError> {
     session.note_activity()
 }
 
+/// Backup settings for the open vault. The folder is included when one was chosen.
+pub fn backup_status(session: &mut Session) -> Result<BackupStatus, CommandError> {
+    session.backup_status()
+}
+
+/// Change whether copies are written and how many are kept.
+///
+/// # Errors
+///
+/// Returns [`CommandError::Rejected`] when a count is refused.
+pub fn set_backup_policy(
+    session: &mut Session,
+    enabled: bool,
+    rolling_count: u32,
+    daily_count: u32,
+) -> Result<BackupStatus, CommandError> {
+    session.set_backup_policy(enabled, rolling_count, daily_count)
+}
+
+/// Ask for a backup folder and store it. The page does not send the path.
+///
+/// # Errors
+///
+/// Returns [`CommandError::Locked`] when the vault is locked, and
+/// [`CommandError::Rejected`] when the dialog is cancelled or the folder cannot be used.
+pub fn choose_backup_directory(
+    session: &mut Session,
+    locations: &mut dyn Locations,
+) -> Result<BackupStatus, CommandError> {
+    session.ensure_unlocked()?;
+    let path = locations.pick_folder()?;
+    session.set_backup_directory(&path)
+}
+
+/// Put later copies beside the vault file.
+pub fn clear_backup_directory(session: &mut Session) -> Result<BackupStatus, CommandError> {
+    session.clear_backup_directory()
+}
+
+/// Hide the backups-off notice until backups are turned on again.
+pub fn dismiss_backup_notice(session: &mut Session) -> Result<BackupStatus, CommandError> {
+    session.dismiss_backup_notice()
+}
+
 /// Change auto-lock settings.
 pub fn set_lock_policy(
     session: &mut Session,
@@ -451,6 +538,10 @@ fn call_locked(name: &str, session: &mut Session) -> Result<(), CommandError> {
         "save_entry" => save_entry(session, empty_entry()).map(|_| ()),
         "delete_entry" => delete_entry(session, "ab"),
         "import_attachment" => import_attachment(session, &mut dialogs, "ab").map(|_| ()),
+        "begin_import_logins" => begin_import_logins(session, &mut dialogs).map(|_| ()),
+        "map_import_logins" => map_import_logins(session, ImportMapping::default()).map(|_| ()),
+        "commit_import_logins" => commit_import_logins(session).map(|_| ()),
+        "cancel_import_logins" => cancel_import_logins(session),
         "export_attachment" => export_attachment(session, &mut dialogs, "ab"),
         "remove_attachment" => remove_attachment(session, "ab", "cd"),
         "generate_password" => generate_password(session, &PasswordOptions::default()).map(|_| ()),
@@ -477,6 +568,11 @@ fn call_locked(name: &str, session: &mut Session) -> Result<(), CommandError> {
         .map(|_| ()),
         "note_activity" => note_activity(session),
         "set_lock_policy" => set_lock_policy(session, Duration::from_secs(60), false).map(|_| ()),
+        "backup_status" => backup_status(session).map(|_| ()),
+        "set_backup_policy" => set_backup_policy(session, true, 5, 7).map(|_| ()),
+        "choose_backup_directory" => choose_backup_directory(session, &mut dialogs).map(|_| ()),
+        "clear_backup_directory" => clear_backup_directory(session).map(|_| ()),
+        "dismiss_backup_notice" => dismiss_backup_notice(session).map(|_| ()),
         _ => panic!("no locked call for {name}"),
     }
 }
@@ -625,6 +721,49 @@ mod tests {
         assert_eq!(missing, CommandError::UnlockFailed);
         unlock(&mut session, &mut dialogs, b"correct-password", true, None)
             .expect("password and key");
+    }
+
+    #[test]
+    fn import_logins_saves_rows_and_the_preview_has_no_secret() {
+        let Some(params) = params() else {
+            return;
+        };
+        let dir = Dir::new();
+        let csv = dir.join("logins.csv");
+        fs::write(
+            &csv,
+            "name,url,username,password\nExample,https://example.com,ada,import-secret-value\n",
+        )
+        .expect("csv");
+        let mut session = Session::new(Box::new(MemoryClipboard::default()));
+        session
+            .create_vault(&dir.join("vault.db"), b"correct-password", None, &params)
+            .expect("create");
+        let preview = session.stage_import(&csv).expect("stage");
+        let text = serde_json::to_string(&preview).expect("preview");
+        assert!(!text.contains("import-secret-value"));
+        assert!(!text.contains("example.com"));
+        assert_eq!(preview.accepted, 1);
+        assert_eq!(session.commit_import().expect("commit").saved, 1);
+        let entries = session.list_entries().expect("list");
+        assert_eq!(entries[0].name, "Example");
+        assert_eq!(
+            session
+                .reveal_field(&entries[0].id, &SecretField::Password)
+                .expect("password"),
+            "import-secret-value"
+        );
+        session.stage_import(&csv).expect("stage again");
+        session.lock_vault().expect("lock");
+        session
+            .unlock(&dir.join("vault.db"), b"correct-password", None)
+            .expect("unlock");
+        assert_eq!(
+            session
+                .commit_import()
+                .expect_err("staged path was cleared"),
+            CommandError::Rejected
+        );
     }
 
     #[test]

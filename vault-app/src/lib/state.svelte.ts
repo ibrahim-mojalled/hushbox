@@ -1,4 +1,4 @@
-import { blankEntry, type Entry, type EntrySummary, type EntryView } from "./types";
+import { blankEntry, type BackupStatus, type Entry, type EntrySummary, type EntryView } from "./types";
 
 export type Screen = "login" | "setup" | "vault";
 export type Pane = "entries" | "generator" | "settings";
@@ -14,6 +14,9 @@ export const vault = $state({
   view: null as EntryView | null,
   editing: false,
   draft: blankEntry(),
+  backup: null as BackupStatus | null,
+  backupFocus: false,
+  backupNoticeHidden: false,
 });
 
 export function wipe(): void {
@@ -27,6 +30,9 @@ export function wipe(): void {
   vault.view = null;
   vault.editing = false;
   vault.draft = blankEntry();
+  vault.backup = null;
+  vault.backupFocus = false;
+  vault.backupNoticeHidden = false;
 }
 
 export function report(error: unknown): void {

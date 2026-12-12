@@ -8,6 +8,7 @@
   let keyFile = $state(false);
   let useRecovery = $state(false);
   let recovery = $state("");
+  let busy = $state(false);
 
   $effect(() => {
     vault.generation;
@@ -19,11 +20,15 @@
 
   async function open(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (busy) {
+      return;
+    }
     vault.error = "";
     if (!useRecovery && password.length < 12) {
       vault.error = "Use at least 12 characters.";
       return;
     }
+    busy = true;
     try {
       await call("unlock", {
         password: useRecovery ? "" : password,
@@ -35,6 +40,8 @@
       vault.screen = "vault";
     } catch (error) {
       report(error);
+    } finally {
+      busy = false;
     }
   }
 </script>
@@ -58,9 +65,14 @@
           This Hushbox uses a key file
         </label>
       {/if}
-      <button type="submit" class="primary">Unlock</button>
+      <button type="submit" class="primary" disabled={busy}>Unlock</button>
     </form>
-    {#if vault.error}<p class="error">{vault.error}</p>{/if}
+    {#if vault.error}
+      <p class="error">
+        <span>{vault.error}</span>
+        <button type="button" class="dismiss" aria-label="Dismiss" onclick={() => (vault.error = "")}>×</button>
+      </p>
+    {/if}
     <button type="button" class="quiet" onclick={() => (useRecovery = !useRecovery)}>
       {useRecovery ? "Use the master password" : "Use the recovery key"}
     </button>

@@ -16,10 +16,11 @@ use crate::crypto::{encode_recovery_key, random_key, KdfParams, SecretKey};
 use crate::generator::{
     generate_passphrase, generate_password, PassphraseOptions, PasswordOptions,
 };
+use crate::import_logins::{self, CsvLoad, ImportMapping, ImportPreview, ImportResult};
 use crate::model::{AttachmentRef, Entry, EntrySummary, EntryView, ModelError, SecretField};
 use crate::platform::SecretClipboard;
 use crate::totp::{totp_code, totp_from_base32, TotpCode};
-use crate::vault::{Vault, VaultError, DEFAULT_BACKUP_COUNT, MAX_ATTACHMENT_BYTES};
+use crate::vault::{BackupStatus, Vault, VaultError, DEFAULT_BACKUP_COUNT, MAX_ATTACHMENT_BYTES};
 
 /// How long an unlocked vault stays open with no activity.
 pub const DEFAULT_LOCK_TIMEOUT: Duration = Duration::from_secs(5 * 60);
@@ -49,7 +50,7 @@ pub enum CommandError {
     #[error("that item was not found")]
     NotFound,
     /// The request was refused. The message is the same for every cause.
-    #[error("the request was not valid")]
+    #[error("That didn't work. Check the values and try again.")]
     Rejected,
     /// The clipboard could not be changed.
     #[error("the clipboard could not be updated")]
@@ -105,6 +106,10 @@ pub struct Session {
     mark_wall: SystemTime,
     copied: Option<SecretString>,
     clipboard: Box<dyn SecretClipboard>,
+    /// CSV chosen for import. Cleared on lock. The page never receives this path.
+    import_path: Option<PathBuf>,
+    /// Column assignment for a file that was not a browser export.
+    import_mapping: Option<ImportMapping>,
 }
 
 impl Session {
@@ -119,6 +124,8 @@ impl Session {
             mark_wall: SystemTime::now(),
             copied: None,
             clipboard,
+            import_path: None,
+            import_mapping: None,
         }
     }
 
@@ -656,6 +663,77 @@ impl Session {
         Ok(())
     }
 
+    /// Backup settings for the open vault. This contains no secrets.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Locked`] when the vault is locked.
+    pub fn backup_status(&mut self) -> Result<BackupStatus, CommandError> {
+        self.ensure_unlocked()?;
+        Ok(self.vault_mut()?.backup_status())
+    }
+
+    /// Change whether copies are written and how many are kept.
+    ///
+    /// The folder is unchanged. Zero for one count turns that copy off.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Locked`] when the vault is locked, and
+    /// [`CommandError::Rejected`] when a count is refused.
+    pub fn set_backup_policy(
+        &mut self,
+        enabled: bool,
+        rolling_count: u32,
+        daily_count: u32,
+    ) -> Result<BackupStatus, CommandError> {
+        self.ensure_unlocked()?;
+        self.vault_mut()?
+            .set_backup_policy(enabled, rolling_count, daily_count)
+            .map_err(map_vault)?;
+        Ok(self.vault_mut()?.backup_status())
+    }
+
+    /// Store a folder chosen by a dialog. Later copies are written there.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Locked`] when the vault is locked, and
+    /// [`CommandError::Rejected`] when the path is not a directory.
+    pub fn set_backup_directory(&mut self, directory: &Path) -> Result<BackupStatus, CommandError> {
+        self.ensure_unlocked()?;
+        self.vault_mut()?
+            .set_backup_directory(directory)
+            .map_err(map_vault)?;
+        Ok(self.vault_mut()?.backup_status())
+    }
+
+    /// Put later copies beside the vault file.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Locked`] when the vault is locked.
+    pub fn clear_backup_directory(&mut self) -> Result<BackupStatus, CommandError> {
+        self.ensure_unlocked()?;
+        self.vault_mut()?
+            .clear_backup_directory()
+            .map_err(map_vault)?;
+        Ok(self.vault_mut()?.backup_status())
+    }
+
+    /// Hide the backups-off notice until backups are turned on again.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Locked`] when the vault is locked.
+    pub fn dismiss_backup_notice(&mut self) -> Result<BackupStatus, CommandError> {
+        self.ensure_unlocked()?;
+        self.vault_mut()?
+            .dismiss_backup_notice()
+            .map_err(map_vault)?;
+        Ok(self.vault_mut()?.backup_status())
+    }
+
     /// Lock because the window was minimized, when that option is on.
     pub fn note_minimized(&mut self) {
         if self.policy.lock_on_minimize {
@@ -672,7 +750,97 @@ impl Session {
 
     fn lock_now(&mut self) {
         self.clear_clipboard_if_ours();
+        self.import_path = None;
+        self.import_mapping = None;
         self.vault = None;
+    }
+
+    /// Read a password CSV and remember its path until commit, cancel, or lock.
+    ///
+    /// The preview has counts only.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Locked`] when the vault is locked,
+    /// [`CommandError::Unavailable`] when the file cannot be read, and
+    /// [`CommandError::Rejected`] when the file is too large or is not a
+    /// recognized export.
+    pub fn stage_import(&mut self, path: &Path) -> Result<ImportPreview, CommandError> {
+        self.ensure_unlocked()?;
+        self.import_path = None;
+        self.import_mapping = None;
+        let preview = match import_logins::read_login_csv(path)? {
+            CsvLoad::Ready(parsed) => parsed.preview(),
+            CsvLoad::Headers(headers) => ImportPreview {
+                source: "This file".to_string(),
+                accepted: 0,
+                skipped: 0,
+                needs_mapping: true,
+                headers,
+            },
+        };
+        self.import_path = Some(path.to_path_buf());
+        Ok(preview)
+    }
+
+    /// Apply a column assignment and return counts. Nothing is written yet.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Locked`] when the vault is locked, and
+    /// [`CommandError::Rejected`] when nothing is staged or the assignment
+    /// does not name a username or password column.
+    pub fn map_import(&mut self, mapping: ImportMapping) -> Result<ImportPreview, CommandError> {
+        self.ensure_unlocked()?;
+        let Some(path) = self.import_path.clone() else {
+            return Err(CommandError::Rejected);
+        };
+        let parsed = import_logins::read_mapped_csv(&path, &mapping)?;
+        let preview = parsed.preview();
+        self.import_mapping = Some(mapping);
+        Ok(preview)
+    }
+
+    /// Save the staged CSV. The file is read again, then the path is forgotten.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Locked`] when the vault is locked, and
+    /// [`CommandError::Rejected`] when nothing is staged or the file is no
+    /// longer a recognized export.
+    pub fn commit_import(&mut self) -> Result<ImportResult, CommandError> {
+        self.ensure_unlocked()?;
+        let Some(path) = self.import_path.take() else {
+            return Err(CommandError::Rejected);
+        };
+        let mapping = self.import_mapping.take();
+        let parsed = if let Some(mapping) = mapping {
+            import_logins::read_mapped_csv(&path, &mapping)?
+        } else {
+            match import_logins::read_login_csv(&path)? {
+                CsvLoad::Ready(parsed) => parsed,
+                CsvLoad::Headers(_) => return Err(CommandError::Rejected),
+            }
+        };
+        let (entries, skipped, _) = parsed.into_entries();
+        let mut saved = 0u32;
+        for entry in entries {
+            self.save_entry(entry)?;
+            saved = saved.saturating_add(1);
+        }
+        Ok(ImportResult { saved, skipped })
+    }
+
+    /// Forget a staged CSV without writing entries.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError::Locked`] when the vault is locked.
+    pub fn cancel_import(&mut self) -> Result<(), CommandError> {
+        self.ensure_unlocked()?;
+        self.import_path = None;
+        self.import_mapping = None;
+        Ok(())
     }
 
     fn clear_clipboard_if_ours(&mut self) {
@@ -905,6 +1073,7 @@ pub fn map_open_error(error: VaultError) -> CommandError {
         | VaultError::AttachmentTooLarge
         | VaultError::AlreadyExists
         | VaultError::BackupCount
+        | VaultError::BackupDirectory
         | VaultError::NoRotation
         | VaultError::NoPendingRotation => CommandError::Rejected,
         VaultError::Confirmation => CommandError::Confirmation,

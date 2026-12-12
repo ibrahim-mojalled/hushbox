@@ -10,6 +10,7 @@
 pub mod commands;
 mod crypto;
 mod generator;
+mod import_logins;
 pub mod model;
 pub mod platform;
 mod selftest;
@@ -36,6 +37,6 @@ pub use totp::{
     TotpParams, TotpParseError,
 };
 pub use vault::{
-    write_key_file, Vault, VaultError, DAILY_SNAPSHOTS, DEFAULT_BACKUP_COUNT, MAX_ATTACHMENT_BYTES,
-    MAX_BACKUP_COUNT,
+    write_key_file, BackupStatus, Vault, VaultError, DAILY_SNAPSHOTS, DEFAULT_BACKUP_COUNT,
+    MAX_ATTACHMENT_BYTES, MAX_BACKUP_COUNT, MAX_DAILY_SNAPSHOTS,
 };

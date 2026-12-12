@@ -69,6 +69,11 @@
       </form>
       <button type="button" class="quiet" onclick={() => { vault.error = ""; vault.screen = "login"; }}>Open an existing Hushbox</button>
     {/if}
-    {#if vault.error}<p class="error">{vault.error}</p>{/if}
+    {#if vault.error}
+      <p class="error">
+        <span>{vault.error}</span>
+        <button type="button" class="dismiss" aria-label="Dismiss" onclick={() => (vault.error = "")}>×</button>
+      </p>
+    {/if}
   </div>
 </section>

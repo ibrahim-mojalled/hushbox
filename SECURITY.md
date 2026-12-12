@@ -33,7 +33,7 @@ The alternative is to rotate the data key. Any action that generates a new recov
 
 ## Daily snapshots and rollback
 
-Edits keep a rolling set of copies beside the file: `name.hushbox.bak.1` through `name.hushbox.bak.N`. The first open of a UTC day also writes `name.hushbox.daily.YYYY-MM-DD`. The lock file is `name.hushbox.lock`. Seven of those dated copies are kept. Later edits do not replace the day's snapshot.
+Backups are on unless Settings turns them off. The folder and the counts are stored in the vault file. The defaults are five rolling copies and seven daily copies, beside the file. Edits keep `name.hushbox.bak.1` through `name.hushbox.bak.N`. The first open of a UTC day also writes `name.hushbox.daily.YYYY-MM-DD` when daily copies are on. The lock file stays beside the vault: `name.hushbox.lock`. Later edits do not replace the day's snapshot. Copies are written only while Hushbox is open. A missing folder does not block a save.
 
 None of this is an undo log inside the app. Restoring a backup means replacing the `.hushbox` file. The format also cannot tell that the whole file was replaced with an older copy. Per-row authentication stops swapped rows. It does not stop whole-file rollback.
 

@@ -97,6 +97,15 @@ export interface LockSettings {
   lock_on_minimize: boolean;
 }
 
+export interface BackupStatus {
+  enabled: boolean;
+  directory: string;
+  rolling_count: number;
+  daily_count: number;
+  path_missing: boolean;
+  show_disabled_notice: boolean;
+}
+
 export interface TotpCode {
   code: string;
   seconds_remaining: number;

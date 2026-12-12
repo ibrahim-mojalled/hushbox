@@ -7,10 +7,13 @@
 //!
 //! # Backups
 //!
-//! Before each change, SQLite's online backup API copies the committed file
-//! into `name.bak.1`, shifting the older copies up to `name.bak.N`. The first
-//! successful open of a UTC day also writes `name.daily.YYYY-MM-DD`. Later
-//! edits do not replace that file. Seven daily snapshots are kept.
+//! Before each change, when backups are on, SQLite's online backup API copies
+//! the committed file into `name.bak.1`, shifting the older copies up to
+//! `name.bak.N`. The first successful open of a UTC day also writes
+//! `name.daily.YYYY-MM-DD` when daily copies are on. Later edits do not
+//! replace that file. The folder and the counts are stored in the vault.
+//! The defaults are five rolling copies and seven daily copies, beside the
+//! file. A missing folder does not block the change.
 //!
 //! A committed change cannot be undone except by restoring one of those files
 //! by hand. Replacing the vault file with an older copy is not detected.
@@ -25,6 +28,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use secrecy::{ExposeSecret, ExposeSecretMut, SecretBox};
+use serde::Serialize;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
@@ -41,8 +45,11 @@ pub const DEFAULT_BACKUP_COUNT: u32 = 5;
 /// Largest rolling-backup count that will be accepted.
 pub const MAX_BACKUP_COUNT: u32 = 25;
 
-/// How many dated daily snapshots are kept.
+/// How many dated daily snapshots are kept by default.
 pub const DAILY_SNAPSHOTS: usize = 7;
+
+/// Largest number of dated daily snapshots that will be accepted.
+pub const MAX_DAILY_SNAPSHOTS: u32 = 90;
 
 /// Largest plaintext attachment, in bytes.
 pub const MAX_ATTACHMENT_BYTES: usize = 10 * 1024 * 1024;
@@ -107,6 +114,9 @@ pub enum VaultError {
     /// The requested rolling-backup count is above [`MAX_BACKUP_COUNT`].
     #[error("the backup count is too large")]
     BackupCount,
+    /// A backup folder was not a directory that can be used.
+    #[error("the backup folder could not be used")]
+    BackupDirectory,
     /// [`Vault::delete_backups_from_before_last_rotation`] was called before a rotation.
     #[error("the data key has not been rotated in this session")]
     NoRotation,
@@ -140,6 +150,23 @@ enum PendingRecovery {
     Replacement { recovery_key: SecretKey },
 }
 
+/// Backup settings the UI may show. There is no secret in this value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BackupStatus {
+    /// Whether copies are written.
+    pub enabled: bool,
+    /// Chosen folder. Empty means beside the vault file.
+    pub directory: String,
+    /// Rolling copies kept before each change. Zero turns that copy off.
+    pub rolling_count: u32,
+    /// Dated copies kept. Zero turns the daily copy off.
+    pub daily_count: u32,
+    /// The chosen folder was missing the last time a copy should have been written.
+    pub path_missing: bool,
+    /// Backups are off and the open notice has not been dismissed.
+    pub show_disabled_notice: bool,
+}
+
 /// An open vault. Dropping it zeroizes the data key, closes the database, and
 /// releases the lock file.
 pub struct Vault {
@@ -148,6 +175,15 @@ pub struct Vault {
     lock_file: File,
     path: PathBuf,
     backup_count: u32,
+    /// When false, neither rolling nor daily copies are written.
+    backup_enabled: bool,
+    /// Empty means the copies sit beside the vault file.
+    backup_directory: String,
+    daily_count: u32,
+    hide_disabled_notice: bool,
+    /// Set when a copy was skipped because the chosen folder was missing.
+    /// Cleared only after a copy is written.
+    path_missing: bool,
     key_file_required: bool,
     conn: Connection,
     data_key: SecretKey,
@@ -215,16 +251,22 @@ impl Vault {
 
         let conn = Connection::open(path)?;
         configure(&conn)?;
-        let vault = Self {
+        let mut vault = Self {
             lock_file,
             path: path.to_path_buf(),
             backup_count,
+            backup_enabled: true,
+            backup_directory: String::new(),
+            daily_count: u32::try_from(DAILY_SNAPSHOTS).unwrap_or(0),
+            hide_disabled_notice: false,
+            path_missing: false,
             key_file_required: params.key_file_required(),
             conn,
             data_key,
             pre_rotation_backups: None,
             pending_recovery: None,
         };
+        vault.load_backup_policy()?;
         vault.refresh_daily()?;
         Ok((vault, recovery_key))
     }
@@ -667,16 +709,22 @@ impl Vault {
         data_key: SecretKey,
         key_file_required: bool,
     ) -> Result<Self, VaultError> {
-        let vault = Self {
+        let mut vault = Self {
             lock_file: self_open.lock_file,
             path: self_open.path,
             backup_count: self_open.backup_count,
+            backup_enabled: true,
+            backup_directory: String::new(),
+            daily_count: u32::try_from(DAILY_SNAPSHOTS).unwrap_or(0),
+            hide_disabled_notice: false,
+            path_missing: false,
             key_file_required,
             conn: self_open.conn,
             data_key,
             pre_rotation_backups: None,
             pending_recovery: None,
         };
+        vault.load_backup_policy()?;
         vault.refresh_daily()?;
         Ok(vault)
     }
@@ -692,30 +740,306 @@ impl Vault {
         Ok(value)
     }
 
-    fn rotate_backups(&self) -> Result<(), VaultError> {
-        if self.backup_count == 0 {
+    fn rotate_backups(&mut self) -> Result<(), VaultError> {
+        if !self.backup_enabled || self.backup_count == 0 {
             return Ok(());
         }
-        let _ = fs::remove_file(sibling(&self.path, &format!(".bak.{}", self.backup_count)));
+        if self.backup_blocked() {
+            self.path_missing = true;
+            return Ok(());
+        }
+        self.prune_rolling()?;
+        let _ = fs::remove_file(self.backup_file(&format!(".bak.{}", self.backup_count)));
         for index in (1..self.backup_count).rev() {
-            let from = sibling(&self.path, &format!(".bak.{index}"));
-            let to = sibling(&self.path, &format!(".bak.{}", index + 1));
+            let from = self.backup_file(&format!(".bak.{index}"));
+            let to = self.backup_file(&format!(".bak.{}", index + 1));
             if from.exists() {
                 fs::rename(&from, &to)?;
             }
         }
-        snapshot(&self.conn, &sibling(&self.path, ".bak.1"))
+        snapshot(&self.conn, &self.backup_file(".bak.1"))?;
+        self.path_missing = false;
+        Ok(())
     }
 
-    fn refresh_daily(&self) -> Result<(), VaultError> {
-        let dest = sibling(
-            &self.path,
-            &format!(".daily.{}", utc_date_stamp(SystemTime::now())),
-        );
+    fn refresh_daily(&mut self) -> Result<(), VaultError> {
+        if !self.backup_enabled || self.daily_count == 0 {
+            return Ok(());
+        }
+        if self.backup_blocked() {
+            self.path_missing = true;
+            return Ok(());
+        }
+        let dest = self.backup_file(&format!(".daily.{}", utc_date_stamp(SystemTime::now())));
         if !dest.exists() {
             snapshot(&self.conn, &dest)?;
         }
-        prune_daily_snapshots(&self.path)
+        if let (Some(dir), Some(name)) = (self.backup_parent(), self.vault_file_name()) {
+            prune_daily_snapshots(&dir, name, usize::try_from(self.daily_count).unwrap_or(0))?;
+        }
+        self.path_missing = false;
+        Ok(())
+    }
+
+    /// Settings for the backup copies. This contains no secrets.
+    #[must_use]
+    pub fn backup_status(&self) -> BackupStatus {
+        BackupStatus {
+            enabled: self.backup_enabled,
+            directory: self.backup_directory.clone(),
+            rolling_count: self.backup_count,
+            daily_count: self.daily_count,
+            path_missing: self.path_missing,
+            show_disabled_notice: !self.backup_enabled && !self.hide_disabled_notice,
+        }
+    }
+
+    /// Store whether copies are written and how many are kept.
+    ///
+    /// Enabling backups clears the dismissed notice, so turning them off later
+    /// shows it again. A missing folder does not reject the change.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`VaultError::BackupCount`] when a count is above its maximum,
+    /// or when backups are on and both counts are zero.
+    pub fn set_backup_policy(
+        &mut self,
+        enabled: bool,
+        rolling_count: u32,
+        daily_count: u32,
+    ) -> Result<(), VaultError> {
+        if rolling_count > MAX_BACKUP_COUNT || daily_count > MAX_DAILY_SNAPSHOTS {
+            return Err(VaultError::BackupCount);
+        }
+        if enabled && rolling_count == 0 && daily_count == 0 {
+            return Err(VaultError::BackupCount);
+        }
+        self.backup_enabled = enabled;
+        self.backup_count = rolling_count;
+        self.daily_count = daily_count;
+        if enabled {
+            self.hide_disabled_notice = false;
+        }
+        self.apply_backup_change()
+    }
+
+    /// Store a folder for later copies. The folder must already exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`VaultError::BackupDirectory`] when the path is not a directory
+    /// or cannot be stored.
+    pub fn set_backup_directory(&mut self, directory: &Path) -> Result<(), VaultError> {
+        let canonical = directory
+            .canonicalize()
+            .map_err(|_| VaultError::BackupDirectory)?;
+        if !canonical.is_dir() {
+            return Err(VaultError::BackupDirectory);
+        }
+        let Some(text) = canonical.to_str() else {
+            return Err(VaultError::BackupDirectory);
+        };
+        if text.is_empty() || text.len() > 1024 {
+            return Err(VaultError::BackupDirectory);
+        }
+        self.backup_directory = text.to_string();
+        self.apply_backup_change()
+    }
+
+    /// Put later copies beside the vault file again.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the setting cannot be stored.
+    pub fn clear_backup_directory(&mut self) -> Result<(), VaultError> {
+        self.backup_directory.clear();
+        self.apply_backup_change()
+    }
+
+    /// Remember that the backups-off notice should stay hidden.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the setting cannot be stored.
+    pub fn dismiss_backup_notice(&mut self) -> Result<(), VaultError> {
+        self.hide_disabled_notice = true;
+        self.write_backup_policy()?;
+        sync_path(&self.path)
+    }
+
+    fn apply_backup_change(&mut self) -> Result<(), VaultError> {
+        self.write_backup_policy()?;
+        sync_path(&self.path)?;
+        self.note_backup_directory();
+        if !self.backup_enabled || self.path_missing {
+            return Ok(());
+        }
+        self.prune_rolling()?;
+        if self.daily_count == 0 {
+            if let (Some(dir), Some(name)) = (self.backup_parent(), self.vault_file_name()) {
+                prune_daily_snapshots(&dir, name, 0)?;
+            }
+        }
+        if self.backup_count > 0 {
+            self.rotate_backups()?;
+        }
+        if self.daily_count > 0 {
+            self.refresh_daily()?;
+        }
+        Ok(())
+    }
+
+    fn load_backup_policy(&mut self) -> Result<(), VaultError> {
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS backup_policy (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+                directory TEXT NOT NULL,
+                rolling_count INTEGER NOT NULL,
+                daily_count INTEGER NOT NULL,
+                hide_disabled_notice INTEGER NOT NULL CHECK (hide_disabled_notice IN (0, 1))
+            );",
+        )?;
+        let row = self
+            .conn
+            .query_row(
+                "SELECT enabled, directory, rolling_count, daily_count, hide_disabled_notice
+                 FROM backup_policy WHERE id = 1",
+                [],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, i64>(3)?,
+                        row.get::<_, i64>(4)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((enabled, directory, rolling, daily, hide)) = row else {
+            self.note_backup_directory();
+            return self.write_backup_policy();
+        };
+        if (enabled != 0 && enabled != 1)
+            || (hide != 0 && hide != 1)
+            || !(0..=i64::from(MAX_BACKUP_COUNT)).contains(&rolling)
+            || !(0..=i64::from(MAX_DAILY_SNAPSHOTS)).contains(&daily)
+        {
+            return Err(VaultError::Corrupt);
+        }
+        self.backup_enabled = enabled == 1;
+        self.backup_directory = directory;
+        self.backup_count = u32::try_from(rolling).unwrap_or(0);
+        self.daily_count = u32::try_from(daily).unwrap_or(0);
+        self.hide_disabled_notice = hide == 1;
+        self.note_backup_directory();
+        Ok(())
+    }
+
+    fn write_backup_policy(&self) -> Result<(), VaultError> {
+        self.conn.execute(
+            "INSERT INTO backup_policy (
+                id, enabled, directory, rolling_count, daily_count, hide_disabled_notice
+             ) VALUES (1, ?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(id) DO UPDATE SET
+                enabled = excluded.enabled,
+                directory = excluded.directory,
+                rolling_count = excluded.rolling_count,
+                daily_count = excluded.daily_count,
+                hide_disabled_notice = excluded.hide_disabled_notice",
+            params![
+                i64::from(u8::from(self.backup_enabled)),
+                self.backup_directory,
+                i64::from(self.backup_count),
+                i64::from(self.daily_count),
+                i64::from(u8::from(self.hide_disabled_notice)),
+            ],
+        )?;
+        Ok(())
+    }
+
+    fn note_backup_directory(&mut self) {
+        if !self.backup_enabled {
+            self.path_missing = false;
+            return;
+        }
+        if self.backup_blocked() {
+            self.path_missing = true;
+        }
+    }
+
+    fn backup_blocked(&self) -> bool {
+        if self.backup_directory.is_empty() {
+            return false;
+        }
+        !Path::new(&self.backup_directory).is_dir()
+    }
+
+    fn backup_parent(&self) -> Option<PathBuf> {
+        if self.backup_directory.is_empty() {
+            return self
+                .path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .map(Path::to_path_buf);
+        }
+        Some(PathBuf::from(&self.backup_directory))
+    }
+
+    fn backup_file(&self, suffix: &str) -> PathBuf {
+        if self.backup_directory.is_empty() {
+            return sibling(&self.path, suffix);
+        }
+        let mut name = self
+            .path
+            .file_name()
+            .unwrap_or_else(|| std::ffi::OsStr::new("hushbox"))
+            .to_os_string();
+        name.push(suffix);
+        PathBuf::from(&self.backup_directory).join(name)
+    }
+
+    fn vault_file_name(&self) -> Option<&str> {
+        self.path.file_name().and_then(|name| name.to_str())
+    }
+
+    fn extra_backup_dir(&self) -> Option<PathBuf> {
+        if self.backup_directory.is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(&self.backup_directory))
+        }
+    }
+
+    fn prune_rolling(&self) -> Result<(), VaultError> {
+        let Some(dir) = self.backup_parent() else {
+            return Ok(());
+        };
+        if !dir.is_dir() {
+            return Ok(());
+        }
+        let Some(vault_name) = self.vault_file_name() else {
+            return Ok(());
+        };
+        let prefix = format!("{vault_name}.bak.");
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            let Some(rest) = name.strip_prefix(&prefix) else {
+                continue;
+            };
+            let Ok(index) = rest.parse::<u32>() else {
+                continue;
+            };
+            if index > self.backup_count {
+                fs::remove_file(entry.path())?;
+            }
+        }
+        Ok(())
     }
 
     fn verify_password(
@@ -769,7 +1093,8 @@ impl Vault {
         // The snapshot is taken before the transaction, so a failed commit
         // leaves the previous vault file unchanged and keeps that snapshot.
         self.rotate_backups()?;
-        let prior_backups = collect_backup_ids(&self.path)?;
+        let extra = self.extra_backup_dir();
+        let prior_backups = collect_backup_ids(&self.path, extra.as_deref())?;
         let tx = self.conn.transaction()?;
         for (id, updated_at, sealed) in &entry_rows {
             tx.execute(
@@ -823,7 +1148,8 @@ impl Vault {
         let Some(ids) = self.pre_rotation_backups.clone() else {
             return Err(VaultError::NoRotation);
         };
-        let removed = delete_backup_ids(&self.path, &ids)?;
+        let extra = self.extra_backup_dir();
+        let removed = delete_backup_ids(&self.path, extra.as_deref(), &ids)?;
         self.pre_rotation_backups = Some(Vec::new());
         Ok(removed)
     }
@@ -1183,29 +1509,19 @@ fn utc_ymd(time: SystemTime) -> (i32, u32, u32) {
     (year as i32, month as u32, day as u32)
 }
 
-fn prune_daily_snapshots(vault: &Path) -> Result<(), VaultError> {
-    let Some(parent) = vault
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    else {
+fn prune_daily_snapshots(dir: &Path, vault_name: &str, keep: usize) -> Result<(), VaultError> {
+    if dir.as_os_str().is_empty() || !dir.is_dir() {
         return Ok(());
-    };
-    let Some(vault_name) = vault.file_name() else {
-        return Ok(());
-    };
-    let mut prefix = vault_name.to_os_string();
-    prefix.push(".daily.");
+    }
+    let prefix = format!("{vault_name}.daily.");
     let mut dated = Vec::new();
-    for entry in fs::read_dir(parent)? {
+    for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name();
         let Some(name) = name.to_str() else {
             continue;
         };
-        let Some(prefix) = prefix.to_str() else {
-            continue;
-        };
-        let Some(date) = name.strip_prefix(prefix) else {
+        let Some(date) = name.strip_prefix(&prefix) else {
             continue;
         };
         if is_ymd(date) {
@@ -1213,8 +1529,8 @@ fn prune_daily_snapshots(vault: &Path) -> Result<(), VaultError> {
         }
     }
     dated.sort_by(|left, right| left.0.cmp(&right.0));
-    if dated.len() > DAILY_SNAPSHOTS {
-        let remove = dated.len() - DAILY_SNAPSHOTS;
+    if dated.len() > keep {
+        let remove = dated.len() - keep;
         for (_, path) in dated.into_iter().take(remove) {
             fs::remove_file(path)?;
         }
@@ -1316,9 +1632,9 @@ fn sealed_at(conn: &Connection, sql: &str, id: &[u8; 16]) -> Result<Sealed, Vaul
     })
 }
 
-fn collect_backup_ids(vault: &Path) -> Result<Vec<[u8; 16]>, VaultError> {
+fn collect_backup_ids(vault: &Path, extra: Option<&Path>) -> Result<Vec<[u8; 16]>, VaultError> {
     let mut ids = Vec::new();
-    for path in backup_paths(vault)? {
+    for path in backup_paths_including(vault, extra)? {
         if let Some(stamp) = read_snapshot_stamp(&path)? {
             ids.push(stamp);
         }
@@ -1326,9 +1642,13 @@ fn collect_backup_ids(vault: &Path) -> Result<Vec<[u8; 16]>, VaultError> {
     Ok(ids)
 }
 
-fn delete_backup_ids(vault: &Path, ids: &[[u8; 16]]) -> Result<usize, VaultError> {
+fn delete_backup_ids(
+    vault: &Path,
+    extra: Option<&Path>,
+    ids: &[[u8; 16]],
+) -> Result<usize, VaultError> {
     let mut removed = 0;
-    for path in backup_paths(vault)? {
+    for path in backup_paths_including(vault, extra)? {
         let Some(stamp) = read_snapshot_stamp(&path)? else {
             continue;
         };
@@ -1381,6 +1701,29 @@ fn read_snapshot_stamp(path: &Path) -> Result<Option<[u8; 16]>, VaultError> {
         }
         _ => Ok(None),
     }
+}
+
+fn backup_paths_including(vault: &Path, extra: Option<&Path>) -> Result<Vec<PathBuf>, VaultError> {
+    let mut paths = backup_paths(vault)?;
+    let Some(extra) = extra.filter(|dir| dir.is_dir()) else {
+        return Ok(paths);
+    };
+    if vault.parent().is_some_and(|parent| parent == extra) {
+        return Ok(paths);
+    }
+    let Some(vault_name) = vault.file_name().and_then(|name| name.to_str()) else {
+        return Ok(paths);
+    };
+    for entry in fs::read_dir(extra)? {
+        let entry = entry?;
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        if is_backup_name(vault_name, &name) {
+            paths.push(entry.path());
+        }
+    }
+    Ok(paths)
 }
 
 fn backup_paths(vault: &Path) -> Result<Vec<PathBuf>, VaultError> {
@@ -1929,6 +2272,78 @@ mod tests {
         assert!(matches!(
             original_db.get_entry(&id_a),
             Err(VaultError::NotFound)
+        ));
+    }
+
+    #[test]
+    fn backup_settings_follow_the_folder_and_a_missing_folder_still_saves() {
+        let Some(params) = params_if_allowed() else {
+            return;
+        };
+        let dir = TmpDir::new();
+        let path = dir.join("vault.db");
+        let copies = dir.join("copies");
+        fs::create_dir(&copies).expect("copies");
+        let (mut vault, _) =
+            Vault::create(&path, b"correct-password", None, &params, 3).expect("create");
+        let status = vault.backup_status();
+        assert!(status.enabled);
+        assert!(status.directory.is_empty());
+        assert_eq!(status.rolling_count, 3);
+        assert_eq!(
+            status.daily_count,
+            u32::try_from(DAILY_SNAPSHOTS).unwrap_or(0)
+        );
+
+        vault.set_backup_directory(&copies).expect("folder");
+        vault.put_entry(&[9u8; 16], b"moved", 1).expect("save");
+        assert!(copies.join("vault.db.bak.1").exists());
+        assert!(!sibling(&path, ".bak.1").exists());
+        assert!(!vault.backup_status().path_missing);
+
+        drop(vault);
+        fs::remove_dir_all(&copies).expect("remove copies");
+        let mut vault = Vault::open(&path, b"correct-password", None, 3).expect("reopen");
+        assert!(vault.backup_status().path_missing);
+        vault
+            .put_entry(&[10u8; 16], b"kept", 2)
+            .expect("save anyway");
+        assert!(vault.backup_status().path_missing);
+        assert_eq!(
+            vault.get_entry(&[10u8; 16]).expect("kept").expose_secret(),
+            b"kept"
+        );
+
+        fs::create_dir(&copies).expect("restore copies");
+        vault
+            .put_entry(&[11u8; 16], b"again", 3)
+            .expect("save after restore");
+        assert!(!vault.backup_status().path_missing);
+        assert!(copies.join("vault.db.bak.1").exists());
+
+        vault.set_backup_policy(false, 3, 7).expect("disable");
+        assert!(vault.backup_status().show_disabled_notice);
+        let before = copies.join("vault.db.bak.1");
+        let hash = file_hash(&before);
+        vault.put_entry(&[12u8; 16], b"silent", 4).expect("no copy");
+        assert_eq!(file_hash(&before), hash);
+        vault.dismiss_backup_notice().expect("dismiss");
+        assert!(!vault.backup_status().show_disabled_notice);
+        drop(vault);
+
+        let mut vault = Vault::open(&path, b"correct-password", None, 3).expect("notice stays");
+        assert!(!vault.backup_status().show_disabled_notice);
+        assert!(!vault.backup_status().enabled);
+        vault.set_backup_policy(true, 1, 7).expect("enable");
+        vault.set_backup_policy(false, 1, 7).expect("disable again");
+        assert!(vault.backup_status().show_disabled_notice);
+        assert!(matches!(
+            vault.set_backup_policy(true, 0, 0),
+            Err(VaultError::BackupCount)
+        ));
+        assert!(matches!(
+            vault.set_backup_directory(&path),
+            Err(VaultError::BackupDirectory)
         ));
     }
 
